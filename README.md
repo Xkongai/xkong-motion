@@ -4,7 +4,7 @@
 
 <br>
 
-<img src="docs/author/avatar.png" width="68" alt="小孔的Ai奇异点" style="border-radius:50%;" />
+<img src="docs/author/avatar.png" width="68" alt="小孔的Ai奇异点" />
 <br>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/author/logo-light.png" />
@@ -412,7 +412,7 @@ xkong-motion/
 <table>
   <tr>
     <td width="116" align="center" valign="middle">
-      <img src="docs/author/avatar.png" width="92" alt="小孔的Ai奇异点" style="border-radius:50%;" />
+      <img src="docs/author/avatar.png" width="92" alt="小孔的Ai奇异点" />
     </td>
     <td valign="middle">
       <picture>
