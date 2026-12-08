@@ -1,0 +1,24 @@
+{
+  "id": "27",
+  "slug": "snow-globe",
+  "name": "微缩水晶雪景球",
+  "nameEn": "3D Crystal Lighthouse Snow Globe Shake & Gold Vortex",
+  "category": "认知领航 / 深度人文 / 情感洞察",
+  "description": "红木铜座吹制水晶球内矗立红白微缩灯塔，球体摇晃激起百余颗流金雪珠三维螺旋飞舞，灯塔亮起金色光束穿透风雪。",
+  "tags": [
+    "水晶球体",
+    "流金雪暴",
+    "灯塔引航"
+  ],
+  "palette": [
+    "#1e3a8a",
+    "#ef4444",
+    "#fde047",
+    "#faf6ee"
+  ],
+  "duration": 6,
+  "fps": 30,
+  "mb": 4,
+  "shutter": 0.5,
+  "audioProfile": "snowglobe"
+}

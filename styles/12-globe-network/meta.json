@@ -1,0 +1,24 @@
+{
+  "id": "12",
+  "slug": "globe-network",
+  "name": "三维地球全球飞线",
+  "nameEn": "3D Global Pulse Network",
+  "category": "跨境出海 / 宏观商业",
+  "description": "自转三维点阵地球外包裹大气辉光，数十道跨洲脉冲飞线点亮全球枢纽。",
+  "tags": [
+    "三维地球",
+    "跨洲飞线",
+    "跨境商业"
+  ],
+  "palette": [
+    "#020614",
+    "#22d3ee",
+    "#fbbf24",
+    "#3b82f6"
+  ],
+  "duration": 10,
+  "fps": 30,
+  "mb": 3,
+  "shutter": 0.45,
+  "audioProfile": "globe"
+}

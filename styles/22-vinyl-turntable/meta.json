@@ -1,0 +1,24 @@
+{
+  "id": "22",
+  "slug": "vinyl-turntable",
+  "name": "黑胶唱机声浪",
+  "nameEn": "Hi-Fi Turntable Needle-Drop & Groove Spectrum",
+  "category": "音乐播客 / 情感电台 / 深度长谈",
+  "description": "拉丝香槟铝与胡桃木黑胶唱机高速起转，S型金属唱臂精准落针激起六十四道环形频谱声浪与暖黄VU表摆动，定格声学展台。",
+  "tags": [
+    "唱臂落针",
+    "黑胶声浪",
+    "模拟VU表"
+  ],
+  "palette": [
+    "#ff4d00",
+    "#e5dfd3",
+    "#fbbf24",
+    "#18181b"
+  ],
+  "duration": 6,
+  "fps": 30,
+  "mb": 4,
+  "shutter": 0.5,
+  "audioProfile": "vinyl"
+}

@@ -1,0 +1,24 @@
+{
+  "id": "21",
+  "slug": "bauhaus-countdown",
+  "name": "包豪斯原色卡点",
+  "nameEn": "Bauhaus Primary-Color Geometric Wipe Countdown",
+  "category": "平面设计 / 节奏盘点 / 知识科普",
+  "description": "红黄蓝三原色与米白棉纸粗黑描边碰撞，圆虹膜、百叶窗、斜切面与双开快门四重几何转场极速倒数，定格先锋构成海报。",
+  "tags": [
+    "原色构成",
+    "四重转场",
+    "节奏倒数"
+  ],
+  "palette": [
+    "#ffd400",
+    "#e62429",
+    "#0052cc",
+    "#fbf6e8"
+  ],
+  "duration": 6,
+  "fps": 30,
+  "mb": 4,
+  "shutter": 0.5,
+  "audioProfile": "bauhaus"
+}

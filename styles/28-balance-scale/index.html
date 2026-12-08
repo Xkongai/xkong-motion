@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>28 · 皇家黄铜双盘天平 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, inv, E } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    basePlate: 'EQUILIBRIUM // VALUE WEIGHING',
+    heavyTag: '01 · 繁杂噪音堆积 · 陷入低效负重',
+    gemTag: '02 · 一颗核心真洞察 · 瞬间逆转全局！',
+    kicker: 'DECISION LEVERAGE · 关键支点',
+    title: '价值天平社',
+    sub: '一克真知洞察 · 胜过千斤无效内耗',
+    brand: '',
+  });
+
+  const stage = Cine.makeStage('#f6f8f5');
+  const { ctx } = Cine.canvas2d(stage, 1);
+
+  const T_IRON = 0.32;
+  const T_GEM = 1.24;
+
+  function draw3DIronBlock(c, x, y, sz) {
+    c.save();
+    c.translate(x, y);
+    // Beveled dark cast-iron cube
+    c.fillStyle = '#0f172a';
+    c.fill(K.roundRectPath(-sz / 2 + 6, -sz, sz, sz, 8));
+    const ig = c.createLinearGradient(-sz / 2, -sz, sz / 2, 0);
+    ig.addColorStop(0, '#64748b');
+    ig.addColorStop(0.5, '#334155');
+    ig.addColorStop(1, '#1e293b');
+    c.fillStyle = ig;
+    c.fill(K.roundRectPath(-sz / 2, -sz, sz, sz, 8));
+    c.strokeStyle = '#090d16'; c.lineWidth = 3.5;
+    c.stroke(K.roundRectPath(-sz / 2, -sz, sz, sz, 8));
+    c.restore();
+  }
+
+  function draw3DDiamond(c, x, y, R, glow) {
+    c.save();
+    c.translate(x, y - R * 0.85);
+
+    if (glow > 0.05) {
+      const gg = c.createRadialGradient(0, 0, R * 0.2, 0, 0, R * 2.2);
+      gg.addColorStop(0, `rgba(103, 232, 249, ${0.85 * glow})`);
+      gg.addColorStop(0.5, `rgba(253, 224, 71, ${0.42 * glow})`);
+      gg.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      c.fillStyle = gg;
+      c.beginPath(); c.arc(0, 0, R * 2.2, 0, Math.PI * 2); c.fill();
+    }
+
+    const crownY = -R * 0.32;
+    const tableY = -R * 0.72;
+    const tipY = R * 0.88;
+
+    // Brilliant-cut multi-facet 3D gem!
+    const facets = [
+      { pts: [[-R * 0.56, tableY], [R * 0.56, tableY], [R * 0.95, crownY], [-R * 0.95, crownY]], col: '#e0f2fe' },
+      { pts: [[-R * 0.56, tableY], [0, tableY], [R * 0.35, crownY], [-R * 0.35, crownY]], col: '#ffffff' },
+      { pts: [[-R * 0.95, crownY], [-R * 0.35, crownY], [0, tipY]], col: '#06b6d4' },
+      { pts: [[-R * 0.35, crownY], [R * 0.35, crownY], [0, tipY]], col: '#38bdf8' },
+      { pts: [[R * 0.35, crownY], [R * 0.95, crownY], [0, tipY]], col: '#0284c7' },
+    ];
+    for (const f of facets) {
+      c.beginPath();
+      f.pts.forEach((p, idx) => (idx === 0 ? c.moveTo(p[0], p[1]) : c.lineTo(p[0], p[1])));
+      c.closePath();
+      c.fillStyle = f.col;
+      c.fill();
+      c.strokeStyle = '#0f172a';
+      c.lineWidth = 3.2;
+      c.lineJoin = 'round';
+      c.stroke();
+    }
+    c.restore();
+  }
+
+  function drawBalanceScale(c, cx, cy, scale, t) {
+    // Beam angle physics:
+    // t < T_IRON (0.32s): 0 rad
+    // T_IRON -> T_GEM (1.24s): Tilts down on LEFT (beamAng = -0.32 rad) with spring bounce!
+    // t >= T_GEM: Diamond hits RIGHT pan -> swings briskly to +0.16 rad then settles smoothly to +0.06 rad!
+    let beamAng = 0;
+    if (t >= T_IRON && t < T_GEM) {
+      const dt = t - T_IRON;
+      beamAng = -0.32 * (1 - Math.exp(-dt * 9) * Math.cos(dt * 18));
+    } else if (t >= T_GEM) {
+      const dt = t - T_GEM;
+      beamAng = 0.08 + (-0.40 * Math.exp(-dt * 4.8) * Math.cos(dt * 11));
+    }
+
+    c.save();
+    c.translate(cx, cy);
+    c.scale(scale, scale);
+
+    const pivotY = -195;
+    const baseY = 268;
+    const armHalf = 295;
+
+    // 1. Ground Shadow + Carved Mahogany & 24K Brass Tiered Plinth!
+    c.fillStyle = 'rgba(15, 23, 42, 0.16)';
+    c.beginPath(); c.ellipse(0, baseY + 62, 360, 34, 0, 0, Math.PI * 2); c.fill();
+
+    const wg = c.createLinearGradient(-310, baseY, 310, baseY + 64);
+    wg.addColorStop(0, '#7c2d12');
+    wg.addColorStop(0.5, '#451a03');
+    wg.addColorStop(1, '#290f02');
+    c.fillStyle = wg;
+    c.fill(K.roundRectPath(-310, baseY, 620, 62, 18));
+    c.strokeStyle = '#0f172a'; c.lineWidth = 5;
+    c.stroke(K.roundRectPath(-310, baseY, 620, 62, 18));
+
+    // Fluted Central 24K Turned-Brass Pillar!
+    const bgBrass = c.createLinearGradient(-28, 0, 28, 0);
+    bgBrass.addColorStop(0, '#fef08a');
+    bgBrass.addColorStop(0.45, '#f59e0b');
+    bgBrass.addColorStop(1, '#b45309');
+    c.fillStyle = bgBrass;
+    c.fill(K.roundRectPath(-24, pivotY - 22, 48, baseY - pivotY + 26, 12));
+    c.strokeStyle = '#0f172a'; c.lineWidth = 4.5;
+    c.stroke(K.roundRectPath(-24, pivotY - 22, 48, baseY - pivotY + 26, 12));
+
+    // Brass collar rings along column
+    [-110, 20, 165, 248].forEach((ry) => {
+      c.fillStyle = '#fde047';
+      c.fill(K.roundRectPath(-38, ry, 76, 20, 9));
+      c.stroke(K.roundRectPath(-38, ry, 76, 20, 9));
+    });
+
+    // Brass plaque on mahogany base
+    c.fillStyle = '#fbbf24';
+    c.fill(K.roundRectPath(-180, baseY + 16, 360, 30, 8));
+    c.fillStyle = '#451a03';
+    c.font = `900 13px ${K.FONT_MONO}`;
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(C.basePlate, 0, baseY + 32);
+
+    // 2. Left & Right Suspended Brass Pans (hang PLUMB vertically from beam tips!)
+    const lx = -Math.cos(beamAng) * armHalf;
+    const ly = pivotY - Math.sin(beamAng) * armHalf;
+    const rx = Math.cos(beamAng) * armHalf;
+    const ry = pivotY + Math.sin(beamAng) * armHalf;
+    const chainLen = 248;
+
+    const drawSuspendedPan = (hx, hy, isRight) => {
+      const panY = hy + chainLen;
+
+      // 3 Taut Brass Suspension Chains from hook (hx, hy) to pan rim!
+      c.strokeStyle = '#b45309'; c.lineWidth = 4;
+      [-98, 0, 98].forEach((ox) => {
+        c.beginPath(); c.moveTo(hx, hy + 10); c.lineTo(hx + ox, panY); c.stroke();
+      });
+
+      // Payloads sitting on the pans (or falling onto them!)
+      if (!isRight && t >= 0.08) {
+        const dropU = E.outCubic(inv(0.08, T_IRON, t));
+        const wy = lerp(panY - 240, panY + 2, dropU);
+        draw3DIronBlock(c, hx - 44, wy, 56);
+        draw3DIronBlock(c, hx + 44, wy, 56);
+        draw3DIronBlock(c, hx, wy - 52, 52);
+      }
+      if (isRight && t >= 0.96) {
+        const dropU = E.outCubic(inv(0.96, T_GEM, t));
+        const gy = lerp(panY - 260, panY + 4, dropU);
+        draw3DDiamond(c, hx, gy, 72, inv(T_GEM, T_GEM + 0.5, t));
+      }
+
+      // Concave 3D Spun-Brass Weighing Pan Dish!
+      c.fillStyle = bgBrass;
+      c.beginPath();
+      c.arc(hx, panY - 12, 112, 0.08 * Math.PI, 0.92 * Math.PI);
+      c.closePath();
+      c.fill();
+      c.strokeStyle = '#0f172a'; c.lineWidth = 4.5; c.stroke();
+
+      c.fillStyle = '#fef08a';
+      c.beginPath(); c.ellipse(hx, panY, 112, 15, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+    };
+
+    drawSuspendedPan(lx, ly, false);
+    drawSuspendedPan(rx, ry, true);
+
+    // 3. Pivoting Scrolled 24K Brass Crossbeam + Top Pointer Needle!
+    c.save();
+    c.translate(0, pivotY);
+    c.rotate(beamAng);
+
+    c.fillStyle = bgBrass;
+    c.fill(K.roundRectPath(-armHalf - 16, -15, (armHalf + 16) * 2, 30, 14));
+    c.strokeStyle = '#0f172a'; c.lineWidth = 5;
+    c.stroke(K.roundRectPath(-armHalf - 16, -15, (armHalf + 16) * 2, 30, 14));
+
+    // Vertical Brass Pointer Needle pointing upward!
+    c.fillStyle = '#ef4444';
+    c.beginPath();
+    c.moveTo(-10, -15); c.lineTo(0, -108); c.lineTo(10, -15);
+    c.closePath(); c.fill(); c.stroke();
+
+    // End hook rings
+    [-armHalf, armHalf].forEach((ex) => {
+      c.fillStyle = '#fde047';
+      c.beginPath(); c.arc(ex, 0, 16, 0, Math.PI * 2); c.fill(); c.stroke();
+    });
+    c.restore();
+
+    // Central Ruby-Set Brass Fulcrum Medallion
+    c.fillStyle = '#fbbf24';
+    c.beginPath(); c.arc(0, pivotY, 32, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#0f172a'; c.lineWidth = 5; c.stroke();
+    c.fillStyle = '#dc2626';
+    c.beginPath(); c.arc(0, pivotY, 14, 0, Math.PI * 2); c.fill(); c.stroke();
+
+    c.restore();
+  }
+
+  Cine.scene({
+    title: '28 · 皇家黄铜双盘天平',
+    duration: 6,
+    fps: 30,
+    fonts: [`900 142px ${K.FONT_SANS}`, `900 32px ${K.FONT_SANS}`, `800 20px ${K.FONT_MONO}`],
+    cues: [
+      { t: 0.32, sfx: 'wax_stamp_thud', gain: 0.90, pan: -0.28 },
+      { t: 1.24, sfx: 'harmonic_lock', gain: 0.94, pan: 0.28 },
+      { t: 1.30, sfx: 'star_chime', gain: 0.88, pan: 0.22 },
+      { t: 3.02, sfx: 'whoosh_up', gain: 0.76, pan: 0 },
+      { t: 3.60, sfx: 'orb_land', gain: 0.84, pan: -0.25 },
+    ],
+    setup() {},
+    render(t) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      const heroMoveU = E.inOutCubic(inv(2.96, 3.52, t));
+      const tyAlpha = E.outCubic(inv(3.36, 3.82, t));
+
+      const bg = ctx.createRadialGradient(960, 480, 90, 960, 540, 1220);
+      bg.addColorStop(0, '#ffffff');
+      bg.addColorStop(0.58, '#f6f8f5');
+      bg.addColorStop(1, '#dce7df');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.strokeStyle = '#047857'; ctx.lineWidth = 5;
+      ctx.stroke(K.roundRectPath(46, 42, W - 92, H - 84, 30));
+
+      const sx = lerp(960, 455, heroMoveU);
+      const sy = lerp(510, 525, heroMoveU);
+      const ss = lerp(1.02, 0.72, heroMoveU);
+      drawBalanceScale(ctx, sx, sy, ss, t);
+
+      if (t >= 0.25 && t < 2.92) {
+        const fade = Math.min(inv(0.25, 0.38, t), 1 - inv(2.75, 2.92, t));
+        const txt = t < T_GEM ? C.heavyTag : C.gemTag;
+        ctx.save();
+        ctx.globalAlpha = fade;
+        ctx.translate(960, 946);
+        ctx.font = `900 30px ${K.FONT_SANS}`;
+        const bw = ctx.measureText(txt).width + 88;
+        ctx.fillStyle = '#0f172a';
+        ctx.fill(K.roundRectPath(-bw / 2, -32, bw, 64, 32));
+        ctx.strokeStyle = t < T_GEM ? '#94a3b8' : '#38bdf8'; ctx.lineWidth = 3.5;
+        ctx.stroke(K.roundRectPath(-bw / 2, -32, bw, 64, 32));
+        ctx.fillStyle = '#fef08a';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(txt, 0, 2);
+        ctx.restore();
+      }
+
+      if (tyAlpha > 0.01) {
+        const rx = 865;
+        const slide = (1 - E.outExpo(inv(3.36, 3.92, t))) * 68;
+        ctx.save();
+        ctx.globalAlpha = tyAlpha;
+
+        ctx.fillStyle = '#047857';
+        ctx.fill(K.roundRectPath(rx + slide, 312, 430, 48, 24));
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `900 21px ${K.FONT_SANS}`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(C.kicker, rx + slide + 215, 337);
+
+        ctx.font = `900 142px ${K.FONT_SANS}`;
+        ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+        ctx.fillStyle = 'rgba(4, 120, 87, 0.14)';
+        ctx.fillText(C.title, rx + slide + 8, 536);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillText(C.title, rx + slide, 528);
+
+        ['#06b6d4', '#f59e0b', '#047857'].forEach((col, i) => {
+          ctx.fillStyle = col;
+          ctx.fill(K.roundRectPath(rx + slide + i * 246, 566, 228, 13, 6));
+        });
+
+        ctx.font = `800 34px ${K.FONT_SANS}`;
+        const sw = Math.min(920, ctx.measureText(C.sub).width + 88);
+        ctx.fillStyle = '#0f172a';
+        ctx.fill(K.roundRectPath(rx + slide, 622, sw, 68, 18));
+        ctx.fillStyle = '#fef08a';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(C.sub, rx + slide + sw * 0.5, 657);
+        ctx.restore();
+      }
+
+      if (!Cine.NOLABEL && C.brand) {
+        ctx.save();
+        ctx.globalAlpha = 0.55;
+        ctx.fillStyle = '#064e3b';
+        ctx.font = `700 13px ${K.FONT_MONO}`;
+        K.drawTrackingText(ctx, C.brand, W - 80, H - 72, 1.5, 'right');
+        ctx.restore();
+      }
+    },
+  });
+})();
+</script>
+</body>
+</html>

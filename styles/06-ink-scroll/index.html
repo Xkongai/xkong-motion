@@ -1,0 +1,539 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <title>06 · 宣纸水墨山河长卷 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/gl.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, inv, smoothstep, win, E, spring, hash1 } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    title: '一滴玄墨入山河',
+    sub: '宣纸洇染 · 披麻皴法 · 纯代码国风水墨长卷',
+    seal: '影码',
+    brand: '',
+  });
+
+  Cine.shaderHandlesJitter = true;
+  const stage = Cine.makeStage('#f3ede0');
+  const { gl, width: PW, height: PH } = CineGL.createContext(stage, 0);
+  const { ctx } = Cine.canvas2d(stage, 2);
+
+  const INK_FRAG = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 fragColor;
+
+uniform vec2 uRes;
+uniform vec2 uJit;
+uniform float uTime;
+uniform vec3 uCam;
+uniform vec3 uBlot; // xy in 1920x1080 bottom-up px, z = radius
+uniform vec4 uRev;  // reveal progress for layers 0..3
+uniform float uNearRev;
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+float vn(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x),
+    mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x),
+    f.y
+  );
+}
+
+float fbm(vec2 p) {
+  float a = 0.5, s = 0.0;
+  for (int i = 0; i < 5; i++) {
+    s += a * vn(p);
+    p = p * 2.04 + vec2(1.7, 9.2);
+    a *= 0.5;
+  }
+  return s;
+}
+
+float fbm3(vec2 p) {
+  float a = 0.5, s = 0.0;
+  for (int i = 0; i < 3; i++) {
+    s += a * vn(p);
+    p = p * 2.05 + vec2(3.1, 7.4);
+    a *= 0.5;
+  }
+  return s;
+}
+
+// Organic Xuan paper with mulberry bark fibers & subtle warm clouds
+vec3 xuanPaper(vec2 dc) {
+  vec3 c = vec3(0.955, 0.938, 0.900);
+  c *= 1.0 - 0.035 * smoothstep(0.35, 0.9, fbm(dc * 0.0022 + 7.0));
+  vec2 r1 = mat2(0.8, 0.6, -0.6, 0.8) * dc;
+  vec2 r2 = mat2(0.5, -0.87, 0.87, 0.5) * dc;
+  float fiber = smoothstep(0.87, 0.96, vn(r1 * vec2(0.007, 0.85)))
+              + smoothstep(0.89, 0.97, vn(r2 * vec2(0.006, 0.80) + 5.0));
+  c *= 1.0 - 0.015 * fiber;
+  c *= 1.0 - 0.018 * (vn(dc * 0.42) - 0.5);
+  return c;
+}
+
+const float LZ[5] = float[5](68.0, 44.0, 27.0, 16.0, 8.6);
+const float LINK[5] = float[5](0.24, 0.36, 0.56, 0.78, 0.96);
+const float F = 1120.0;
+
+// Mountain silhouette height in world coordinates (y=0 is water horizon)
+float ridgeH(int L, float x) {
+  if (L == 0) {
+    float p1 = exp(-pow((x + 8.0) / 14.0, 2.0)) * 9.5;
+    float p2 = exp(-pow((x - 16.0) / 12.0, 2.0)) * 7.8;
+    return 3.8 + p1 + p2 + (fbm(vec2(x * 0.11, 1.3)) - 0.5) * 4.2;
+  }
+  if (L == 1) {
+    float p1 = exp(-pow((x - 5.5) / 8.5, 2.0)) * 8.4;
+    float p2 = exp(-pow((x + 15.0) / 9.5, 2.0)) * 6.4;
+    return 2.2 + p1 + p2 + (fbm(vec2(x * 0.16, 4.7)) - 0.5) * 3.0;
+  }
+  if (L == 2) {
+    float mainPeak = exp(-pow((x + 3.2) / 5.2, 2.0)) * 7.2;
+    float rightShoulder = exp(-pow((x - 8.5) / 5.5, 2.0)) * 4.8;
+    return 0.9 + mainPeak + rightShoulder + (fbm(vec2(x * 0.24, 9.1)) - 0.5) * 2.2;
+  }
+  if (L == 3) {
+    float leftMound = exp(-pow((x + 4.8) / 3.4, 2.0)) * 3.4;
+    float rightMound = exp(-pow((x - 4.4) / 2.8, 2.0)) * 2.4;
+    return 0.2 + leftMound + rightMound + (fbm(vec2(x * 0.36, 14.2)) - 0.5) * 1.1;
+  }
+  // L == 4: craggy near-left foreground cliff tucked on left third so sky & title stay clean
+  float cliff = smoothstep(-2.4, -4.4, x) * 4.1 + smoothstep(-1.9, -3.5, x) * 1.2;
+  float crag = (fbm(vec2(x * 1.15, 21.3)) - 0.5) * 1.85 + sin(x * 2.1 + 0.5) * 0.32;
+  return max(0.0, cliff + crag * smoothstep(-1.5, -2.6, x));
+}
+
+float innerBrush(int L, float x, float y, float h, float d) {
+  float l = 0.0;
+  float sc = d / F;
+  for (int i = 0; i < 3; i++) {
+    float fi = float(i) + 1.0;
+    float subH = h * (0.45 + 0.2 * fi) + (fbm3(vec2(x * 0.35 + fi * 4.2, float(L))) - 0.5) * 1.1;
+    if (y < subH) {
+      float dy = subH - y;
+      float ln = exp(-dy / (sc * 6.0)) * (0.4 + 0.6 * smoothstep(0.25, 0.7, vn(vec2(x * 2.8, fi * 2.1))));
+      l = max(l, ln * smoothstep(0.25, 0.65, vn(vec2(x * 1.6, float(L) + fi))));
+    }
+  }
+  return l;
+}
+
+float layerInk(int L, vec2 dc, float pxw) {
+  float d = LZ[L] - uCam.z;
+  float x = uCam.x + (dc.x - 960.0) * d / F;
+  // Offset screen vertical origin so water horizon sits ~245px from bottom
+  float y = uCam.y + (dc.y - 245.0) * d / F;
+
+  float h = ridgeH(L, x);
+  float bw = pxw * d * (1.2 + 2.4 * vn(dc * 0.065 + float(L) * 7.0));
+  float inside = smoothstep(h + bw, h - bw, y);
+  if (inside <= 0.001) return 0.0;
+
+  float dy = max(h - y, 0.0);
+  float sc = d / F;
+  float hp = (ridgeH(L, x + 0.06 * d / 8.0) - h) * 2.2;
+
+  // Wet ink outline pooling along ridge crest
+  float rim = exp(-dy / (sc * 7.5)) * (0.55 + 0.45 * smoothstep(0.25, 0.65, vn(vec2(x / sc * 0.045, 1.0) + float(L))));
+  float body = exp(-dy / max(h * 0.58, 0.5));
+  float fade = smoothstep(-0.15, mix(1.4, 3.6, float(L) / 3.0) * (L == 4 ? 0.45 : 1.0), y);
+
+  // Hemp-fiber texture strokes (披麻皴) flowing down slopes
+  float s1 = x / sc * 0.048 + sin(y / sc * 0.006 + x * 0.65) * 0.8 + (vn(vec2(x / sc * 0.012, y / sc * 0.004)) - 0.5) * 2.0;
+  float hemp = smoothstep(0.18, 0.02, abs(fract(s1) - 0.5)) * smoothstep(0.35, 0.72, vn(vec2(floor(s1) * 1.7, y / sc * 0.012))) * body;
+
+  float mott = fbm3(vec2(x, y) / sc * 0.004 + float(L) * 13.1);
+  float dry = smoothstep(0.58, 0.84, fbm3(vec2(x / sc * 0.022, y / sc * 0.0045) + float(L) * 5.3));
+  float side = smoothstep(-0.12, 0.22, hp);
+
+  float k = (0.24 + 0.52 * mott * body + 0.24 * side * body) * (1.0 - 0.58 * dry);
+  k = max(k, hemp * 0.78);
+  k += innerBrush(L, x, y, h, d) * 0.62;
+  k = max(k, rim * 0.96);
+
+  // Axe-cut rock strokes (斧劈皴) + cracks on near cliff L=4
+  if (L == 4) {
+    float mo = fbm(vec2(x, y) / sc * 0.006 + 3.0);
+    float crack = smoothstep(0.032, 0.0, abs(fbm(vec2(x, y) / sc * 0.0045 + 11.0) - 0.5)) * smoothstep(0.32, 0.7, vn(vec2(x, y) / sc * 0.01));
+    vec2 ap = mat2(0.74, -0.67, 0.67, 0.74) * vec2(x, y) / sc;
+    float axe = smoothstep(0.56, 0.72, fbm(vec2(ap.x * 0.006, ap.y * 0.034) + 5.0))
+              * (0.45 + 0.55 * smoothstep(0.28, 0.72, fract(ap.x * 0.004 + vn(vec2(ap.y * 0.01, 2.0)))));
+    float nearTop = exp(-dy / (sc * 95.0));
+    k = max(rim * 0.98, 0.14 + 0.18 * mo + 0.62 * axe * (0.35 + 0.65 * nearTop));
+    k = max(k, crack * 0.75);
+  }
+
+  // Drifting mountain waist mist (云腰)
+  if (L == 2) {
+    float mist = exp(-pow((y - 2.9 - (fbm(vec2(x * 0.25 - uTime * 0.08, 3.0)) - 0.5) * 1.4) / 1.05, 2.0));
+    k *= 1.0 - 0.85 * mist;
+  }
+  if (L == 1) {
+    float mist = exp(-pow((y - 4.2 - (fbm(vec2(x * 0.2 - uTime * 0.06, 5.0)) - 0.5) * 1.1) / 0.95, 2.0));
+    k *= 1.0 - 0.74 * mist;
+  }
+
+  // Moss dots (苔点) along crests of nearer peaks
+  if (L >= 2 && L <= 3) {
+    float mossBand = exp(-dy / (sc * 18.0));
+    float dots = smoothstep(0.74, 0.86, vn(vec2(x / sc * 0.09, y / sc * 0.09) + float(L) * 11.0));
+    k = max(k, mossBand * dots * 0.92);
+  }
+
+  return inside * clamp(k, 0.0, 1.0) * fade;
+}
+
+void main() {
+  vec2 fc = gl_FragCoord.xy + uJit;
+  // dc: 1920x1080 bottom-up coordinates (0 = bottom, 1080 = top)
+  vec2 dc = fc * (1920.0 / uRes.x);
+  float pxw = 1.0 / F;
+
+  vec3 pap = xuanPaper(dc);
+  vec3 col = pap;
+  vec3 ink = vec3(0.095, 0.090, 0.085);
+
+  // Subtle atmospheric sky wash + soft bleeding vermilion sun (朱砂日)
+  float skyWash = smoothstep(520.0, 1080.0, dc.y) * 0.055 * smoothstep(0.0, 0.6, uRev.x);
+  col = mix(col, vec3(0.55, 0.56, 0.60), skyWash);
+
+  vec2 sunPos = vec2(1290.0, 745.0);
+  float sr = length(dc - sunPos) + (vn(dc * 0.05) - 0.5) * 7.0;
+  float sunRev = smoothstep(2.1, 3.3, uTime);
+  float sun = smoothstep(64.0, 54.0, sr) * sunRev;
+  col = mix(col, vec3(0.84, 0.34, 0.24), sun * 0.58 * (0.85 + 0.15 * vn(dc * 0.2)));
+  col = mix(col, vec3(0.90, 0.54, 0.42), smoothstep(118.0, 48.0, sr) * 0.09 * sunRev);
+
+  // Capillary ink-drop bloom (0.2s -> 2.6s)
+  float blotR = uBlot.z;
+  float bd = length(dc - uBlot.xy);
+  float ang = atan(dc.y - uBlot.y, dc.x - uBlot.x);
+  float edgeN = fbm(vec2(ang * 2.5, 1.3)) * 0.2 + fbm(dc * 0.018) * 0.1;
+  float bR = blotR * (0.86 + edgeN);
+  float fib = vn(vec2(ang * 92.0, bd * 0.036)) * 0.55 + vn(vec2(ang * 42.0, bd * 0.02) + 4.0) * 0.45;
+  float feather = 18.0 + 28.0 * fib;
+  float bloom = smoothstep(bR + feather * 0.35, bR - feather, bd + (fib - 0.5) * 24.0)
+              * (0.38 + 0.62 * pow(smoothstep(max(bR, 1.0), 0.0, bd), 0.72));
+  float wetRing = exp(-pow((bd - bR + 8.0) / 7.0, 2.0)) * (0.45 + 0.55 * fib)
+                * smoothstep(0.05, 0.35, uTime) * (1.0 - smoothstep(1.8, 3.0, uTime));
+
+  // Render 5 parallax mountain layers (far -> near)
+  for (int L = 0; L < 5; L++) {
+    float k = layerInk(L, dc, pxw);
+    float rv = (L == 0) ? uRev.x : (L == 1) ? uRev.y : (L == 2) ? uRev.z : (L == 3) ? uRev.w : uNearRev;
+    float mask = (L < 3) ? max(bloom * smoothstep(0.0, 0.4, rv), smoothstep(0.55, 1.0, rv))
+               : smoothstep(0.0, 0.85, rv);
+    k *= mask;
+    col = mix(col, mix(col, ink, 0.92), k * LINK[L]);
+  }
+
+  // Initial spreading ink pool ring & soft central ink wash at early hook
+  float centerPool = exp(-pow(bd / max(bR * 0.55, 25.0), 2.0)) * smoothstep(0.05, 0.3, uTime) * (1.0 - smoothstep(1.2, 2.5, uTime));
+  col = mix(col, ink, wetRing * 0.62 + centerPool * 0.35);
+
+  // Subtle river water wash & rippling reflections below horizon (dc.y < 245)
+  if (dc.y < 245.0) {
+    float waterMask = smoothstep(245.0, 215.0, dc.y) * smoothstep(0.6, 2.2, uTime);
+    float rip = sin(dc.y * 0.16 + uTime * 2.2 + vn(dc * 0.025) * 6.0);
+    float streak = smoothstep(0.35, 0.9, rip) * smoothstep(0.3, 0.75, fbm3(vec2(dc.x * 0.008, dc.y * 0.04)));
+    col = mix(col, mix(col, vec3(0.42, 0.43, 0.45), 0.22), waterMask * (0.28 + 0.45 * streak));
+    // Soft sun shimmer on water
+    float sunRefl = exp(-pow((dc.x - sunPos.x) / 110.0, 2.0)) * waterMask * smoothstep(0.2, 0.9, rip);
+    col = mix(col, vec3(0.84, 0.42, 0.30), sunRefl * 0.22 * sunRev);
+  }
+
+  // Soft ink-scroll paper border vignette
+  vec2 q = dc / vec2(1920.0, 1080.0) - 0.5;
+  col *= 1.0 - 0.14 * smoothstep(0.45, 0.95, length(q));
+
+  fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}`;
+
+  const quad = CineGL.createShaderQuad(gl, INK_FRAG);
+
+  const cues = [
+    { t: 0.20, sfx: 'ink_splash', gain: 0.65, pan: 0 },
+    { t: 0.85, sfx: 'ink_bloom', gain: 0.6, pan: 0 },
+    { t: 2.30, sfx: 'brush_stroke', gain: 0.48, pan: -0.2 },
+    { t: 4.10, sfx: 'brush_stroke', gain: 0.5, pan: -0.4 },
+    { t: 6.20, sfx: 'ink_bloom', gain: 0.42, pan: 0.2 },
+    { t: 8.38, sfx: 'chop_stamp', gain: 0.76, pan: -0.35 },
+  ];
+
+  function drawPineBranch(g, prog) {
+    if (prog <= 0.01) return;
+    g.save();
+    g.globalAlpha = prog;
+    g.lineCap = 'round';
+
+    // Textured multi-wash ink pine bough curving out of lower-left cliff (never encroaches title above)
+    const trunk = [[0, 745], [85, 708], [168, 668], [248, 642], [312, 622]];
+    for (let pass = 0; pass < 3; pass++) {
+      g.strokeStyle = pass === 0 ? 'rgba(38,34,30,0.42)' : pass === 1 ? 'rgba(24,22,20,0.72)' : 'rgba(18,16,14,0.85)';
+      for (let i = 0; i < trunk.length - 1; i++) {
+        const w = lerp(24 - pass * 5, 6 - pass, i / (trunk.length - 1));
+        g.lineWidth = Math.max(2, w);
+        g.beginPath();
+        g.moveTo(trunk[i][0] + pass * 1.5, trunk[i][1] + pass * 1.2);
+        g.lineTo(trunk[i + 1][0], trunk[i + 1][1]);
+        g.stroke();
+      }
+    }
+    const subBoughs = [
+      [[145, 678], [210, 610], [278, 578]],
+      [[112, 694], [182, 725], [246, 718]],
+    ];
+    for (const sb of subBoughs) {
+      g.strokeStyle = 'rgba(24,22,20,0.76)';
+      for (let i = 0; i < sb.length - 1; i++) {
+        g.lineWidth = lerp(11, 3.5, i / (sb.length - 1));
+        g.beginPath();
+        g.moveTo(sb[i][0], sb[i][1]);
+        g.lineTo(sb[i + 1][0], sb[i + 1][1]);
+        g.stroke();
+      }
+    }
+
+    // Soft ink wash under-clouds + feathered pine-needle clusters (松针泼墨)
+    const tufts = [
+      [314, 622, 1.05], [268, 632, 0.85], [280, 578, 1.0],
+      [226, 594, 0.85], [246, 718, 0.82], [202, 722, 0.72],
+    ];
+    for (let k = 0; k < tufts.length; k++) {
+      const [tx, ty, sc] = tufts[k];
+      const wash = g.createRadialGradient(tx, ty - 14 * sc, 4, tx, ty - 14 * sc, 54 * sc);
+      wash.addColorStop(0, 'rgba(32, 30, 28, 0.34)');
+      wash.addColorStop(1, 'rgba(32, 30, 28, 0)');
+      g.fillStyle = wash;
+      g.beginPath(); g.arc(tx, ty - 14 * sc, 54 * sc, 0, Math.PI * 2); g.fill();
+
+      for (let i = 0; i < 22; i++) {
+        const ang = -Math.PI * 0.96 + (i / 21) * Math.PI * 0.92 + (hash1(k * 17 + i) - 0.5) * 0.14;
+        const len = (24 + hash1(k * 31 + i) * 32) * sc;
+        g.strokeStyle = `rgba(22,20,18,${0.38 + 0.48 * hash1(i * 3 + k)})`;
+        g.lineWidth = 1.4 + hash1(i + k * 7) * 1.1;
+        g.beginPath();
+        g.moveTo(tx + (hash1(i) - 0.5) * 6, ty + (hash1(i + 5) - 0.5) * 4);
+        g.lineTo(tx + Math.cos(ang) * len, ty + Math.sin(ang) * len);
+        g.stroke();
+      }
+    }
+    g.restore();
+  }
+
+  function drawSampanBoat(g, t) {
+    const rev = win(t, 2.8, 0.9, E.outQuad);
+    if (rev <= 0.01) return;
+    const x = lerp(1100, 1405, win(t, 2.8, 7.0, E.inOutSine));
+    const y = 928 + Math.sin(t * 2.1) * 3.5;
+
+    g.save();
+    g.globalAlpha = rev * 0.92;
+    g.translate(x, y);
+
+    // Expanding ink ripples beneath hull
+    g.strokeStyle = 'rgba(28,26,24,0.22)';
+    g.lineWidth = 1.6;
+    for (let i = 0; i < 3; i++) {
+      const w = 78 + i * 24 + Math.sin(t * 2.5 + i) * 6;
+      g.beginPath();
+      g.moveTo(-w, 12 + i * 7);
+      g.quadraticCurveTo(0, 14 + i * 7, w, 12 + i * 7);
+      g.stroke();
+    }
+
+    // Hull brushstroke
+    g.fillStyle = '#1b1917';
+    g.beginPath();
+    g.moveTo(-66, 0);
+    g.quadraticCurveTo(0, 16, 68, -2);
+    g.lineTo(48, 8);
+    g.quadraticCurveTo(0, 18, -46, 8);
+    g.closePath();
+    g.fill();
+
+    // Bamboo canopy
+    g.fillStyle = '#292624';
+    g.beginPath();
+    g.moveTo(-22, 2);
+    g.quadraticCurveTo(-4, -22, 16, 1);
+    g.closePath();
+    g.fill();
+
+    // Lone fisherman silhouette + bamboo pole
+    g.fillStyle = '#141210';
+    g.beginPath();
+    g.arc(28, -12, 5.2, 0, Math.PI * 2);
+    g.fill();
+    g.fillRect(25, -8, 6, 12);
+    g.strokeStyle = '#1b1917';
+    g.lineWidth = 1.8;
+    g.beginPath();
+    g.moveTo(31, -4);
+    g.lineTo(54, 10);
+    g.stroke();
+
+    g.restore();
+  }
+
+  function drawSwallows(g, t) {
+    const rev = win(t, 3.2, 1.0, E.outQuad);
+    if (rev <= 0.01) return;
+    g.save();
+    g.globalAlpha = rev * 0.85;
+    g.strokeStyle = '#1b1917';
+    g.lineCap = 'round';
+    for (let i = 0; i < 5; i++) {
+      const bx = 1140 + i * 44 + (t - 3.2) * (16 + i * 2.5);
+      const by = 240 + i * 24 - (t - 3.2) * (10 + i * 1.8) + Math.sin(t * 2 + i) * 6;
+      const flap = Math.sin(t * 7.5 + i * 1.5) * 7;
+      const s = 12 - i * 1.1;
+      g.lineWidth = 2.2 - i * 0.2;
+      g.beginPath();
+      g.moveTo(bx - s, by - flap);
+      g.quadraticCurveTo(bx - s * 0.4, by - 4, bx, by);
+      g.quadraticCurveTo(bx + s * 0.4, by - 4, bx + s, by - flap);
+      g.stroke();
+    }
+    g.restore();
+  }
+
+  function drawCalligraphyAndSeal(g, t) {
+    const enter = win(t, 7.65, 0.85, E.outCubic);
+    if (enter <= 0.01) return;
+    const sp = spring(t - 7.7, { k: 130, c: 16 });
+    const yOff = lerp(24, 0, clamp(sp, 0, 1.03));
+
+    g.save();
+    g.globalAlpha = enter;
+    g.translate(320, 215 + yOff);
+
+    // Classic ink serif title
+    const tSize = K.fitTextSize(g, C.title, 780, 92, 700, K.FONT_SERIF, 42);
+    g.font = `700 ${tSize}px ${K.FONT_SERIF}`;
+    g.fillStyle = '#181614';
+    g.textAlign = 'left';
+    g.fillText(C.title, 0, 0);
+
+    // Subtitle
+    const subFade = win(t, 8.05, 0.65, E.outCubic);
+    if (subFade > 0.01) {
+      g.globalAlpha = enter * subFade;
+      const sSize = K.fitTextSize(g, C.sub, 780, 26, 500, K.FONT_SANS, 15);
+      g.font = `500 ${sSize}px ${K.FONT_SANS}`;
+      g.fillStyle = 'rgba(42, 38, 34, 0.82)';
+      K.drawTrackingText(g, C.sub, 4, 58, 2.5, 'left');
+    }
+
+    // Distressed stone-carved vermilion seal chop stamping at t=8.35s
+    const stampProg = win(t, 8.35, 0.35, E.linear);
+    if (stampProg > 0.01) {
+      const sc = lerp(1.5, 1.0, E.outBack(clamp(stampProg, 0, 1)));
+      g.save();
+      g.translate(38, 128);
+      g.scale(sc, sc);
+      g.rotate(-0.03);
+      g.globalAlpha = enter * clamp(stampProg * 2.5, 0, 0.92);
+
+      g.fillStyle = '#b92b27';
+      g.fill(K.roundRectPath(-28, -28, 56, 56, 5));
+      g.strokeStyle = '#991b1b';
+      g.lineWidth = 2;
+      g.stroke(K.roundRectPath(-25, -25, 50, 50, 4));
+
+      // Subtle paper tooth distress specks inside seal
+      g.fillStyle = 'rgba(244, 239, 228, 0.25)';
+      for (let i = 0; i < 16; i++) {
+        g.fillRect(-24 + hash1(i * 11) * 44, -24 + hash1(i * 19) * 44, 2.5, 2.5);
+      }
+
+      g.fillStyle = '#fdf8ef';
+      g.font = `700 20px ${K.FONT_SERIF}`;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      const chars = Array.from(String(C.seal)).slice(0, 2);
+      if (chars.length === 2) {
+        g.fillText(chars[0], 0, -10);
+        g.fillText(chars[1], 0, 11);
+      } else {
+        g.fillText(chars[0] || '印', 0, 0);
+      }
+      g.restore();
+    }
+
+    g.restore();
+  }
+
+  Cine.scene({
+    title: '06 · 宣纸水墨山河长卷',
+    duration: 10,
+    fps: 30,
+    fonts: [`700 92px ${K.FONT_SERIF}`, `500 26px ${K.FONT_SANS}`],
+    cues,
+    render(t) {
+      // Camera slowly glides into the painted mountains
+      const camZ = lerp(0.0, 3.8, win(t, 2.2, 7.6, E.inOutSine));
+      const camX = lerp(-0.6, 0.45, win(t, 1.5, 8.2, E.inOutSine));
+      const camY = lerp(0.15, 0.42, win(t, 3.0, 6.8, E.inOutSine));
+
+      // Ink blot spreads rapidly from center (960, 560)
+      const blotR = lerp(24, 1550, E.outCubic(inv(0.18, 2.45, t)));
+
+      const r0 = win(t, 0.25, 1.4, E.outCubic);
+      const r1 = win(t, 0.70, 1.5, E.outCubic);
+      const r2 = win(t, 1.25, 1.6, E.outCubic);
+      const r3 = win(t, 2.15, 1.7, E.outCubic);
+      const nearRev = win(t, 3.60, 1.8, E.outCubic);
+
+      quad.use().set({
+        uRes: [PW, PH],
+        uJit: Cine.jitter,
+        uTime: t,
+        uCam: [camX, camY, camZ],
+        uBlot: [960, 560, blotR],
+        uRev: [r0, r1, r2, r3],
+        uNearRev: nearRev,
+      }).draw(null);
+
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      drawPineBranch(ctx, win(t, 3.9, 1.4, E.outCubic));
+      drawSampanBoat(ctx, t);
+      drawSwallows(ctx, t);
+      drawCalligraphyAndSeal(ctx, t);
+
+      // Subtle dark ink signature on Xuan paper
+      if (!Cine.NOLABEL && C.brand) {
+        const sigA = win(t, 0.6, 0.8, E.outCubic) * 0.42;
+        ctx.save();
+        ctx.globalAlpha = sigA;
+        ctx.fillStyle = '#292524';
+        ctx.font = `500 13px ${K.FONT_MONO}`;
+        K.drawTrackingText(ctx, C.brand, 1920 - 44, 1080 - 30, 1.5, 'right');
+        ctx.restore();
+      }
+    },
+  });
+})();
+</script>
+</body>
+</html>

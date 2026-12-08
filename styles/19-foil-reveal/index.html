@@ -1,0 +1,713 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>19 · 流光礼盒揭秘 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, inv, win, E, spring } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    packEn: 'COLLECTOR EDITION · ISSUE 08',
+    packTitle: '典藏视觉礼盒',
+    packSub: '三大高光章节 · 拆封即映',
+    callout1: '激光启封！',
+    callout2: '全息揭晓！',
+    c3Num: '03', c3Title: '极简工作流', c3Sub: '化繁为简 · 效率进阶', c3Stat: '89.5 ★',
+    c2Num: '02', c2Title: '审美坐标系', c2Sub: '构图光影 · 质感跃升', c2Stat: '94.2 ★',
+    c1Num: '01', c1Title: '黄金三秒结构', c1Sub: '叙事张力 · 留住注意力', c1Stat: '98.6 ★',
+    kicker: 'COLLECTOR ARCHIVE · 精选典藏',
+    title: '灵感典藏志',
+    sub: '每期拆解一个值得收藏的好创意',
+    brand: '',
+  });
+
+  const stage = Cine.makeStage('#240b4c');
+  const { ctx } = Cine.canvas2d(stage, 1);
+
+  const T_TEAR = 0.40;
+  const T_FLIP0 = 2.68;
+  const T_FLIP1 = 3.02;
+  const T_RUSH0 = 3.60;
+  const T_RUSH1 = 3.90;
+  const T_LAND = 4.10;
+
+  let TEX = {};
+  let CONFETTI = [];
+
+  function makeCardCanvas(spec) {
+    const cw = 640;
+    const ch = 900;
+    const c = document.createElement('canvas');
+    c.width = cw;
+    c.height = ch;
+    const g = c.getContext('2d');
+
+    g.clip(K.roundRectPath(0, 0, cw, ch, 42));
+
+    const bg = g.createLinearGradient(0, 0, cw, ch);
+    bg.addColorStop(0, spec.bgTop);
+    bg.addColorStop(0.5, spec.bgMid);
+    bg.addColorStop(1, spec.bgBot);
+    g.fillStyle = bg;
+    g.fillRect(0, 0, cw, ch);
+
+    // Radiant sunburst foil pattern behind medallion
+    const mcx = cw * 0.5;
+    const mcy = 336;
+    g.save();
+    for (let i = 0; i < 24; i++) {
+      if (i % 2 === 1) continue;
+      const a0 = (i / 24) * Math.PI * 2;
+      const a1 = ((i + 1) / 24) * Math.PI * 2;
+      g.beginPath();
+      g.moveTo(mcx, mcy);
+      g.lineTo(mcx + Math.cos(a0) * 650, mcy + Math.sin(a0) * 650);
+      g.lineTo(mcx + Math.cos(a1) * 650, mcy + Math.sin(a1) * 650);
+      g.closePath();
+      g.fillStyle = K.rgba(spec.accent, 0.18);
+      g.fill();
+    }
+    g.restore();
+
+    // Thick metallic double border + dark ink trim
+    g.strokeStyle = '#110c1d';
+    g.lineWidth = 14;
+    g.stroke(K.roundRectPath(7, 7, cw - 14, ch - 14, 38));
+    g.strokeStyle = spec.accent;
+    g.lineWidth = 8;
+    g.stroke(K.roundRectPath(20, 20, cw - 40, ch - 40, 30));
+
+    // Top chapter pill
+    g.fillStyle = spec.accent;
+    g.fill(K.roundRectPath(48, 52, 230, 48, 24));
+    g.fillStyle = '#110c1d';
+    g.font = `900 22px ${K.FONT_MONO}`;
+    g.textAlign = 'center';
+    g.fillText(spec.badge, 163, 84);
+
+    g.fillStyle = '#ffffff';
+    g.font = `900 34px ${K.FONT_MONO}`;
+    g.textAlign = 'right';
+    g.fillText(`#${spec.num}`, cw - 52, 86);
+
+    // Central luminous foil medallion
+    const mg = g.createRadialGradient(mcx - 30, mcy - 30, 8, mcx, mcy, 162);
+    mg.addColorStop(0, '#ffffff');
+    mg.addColorStop(0.32, spec.accent);
+    mg.addColorStop(0.82, spec.bgMid);
+    mg.addColorStop(1, '#110c1d');
+    g.fillStyle = mg;
+    g.beginPath();
+    g.arc(mcx, mcy, 154, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = 6;
+    g.stroke();
+
+    g.fillStyle = '#110c1d';
+    g.font = `900 124px ${K.FONT_DISPLAY}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(spec.num, mcx, mcy + 6);
+
+    // Crisp warm cream plaque for headline + score
+    g.fillStyle = '#fffdf7';
+    g.fill(K.roundRectPath(44, 520, cw - 88, 326, 26));
+    g.strokeStyle = '#110c1d';
+    g.lineWidth = 5;
+    g.stroke(K.roundRectPath(44, 520, cw - 88, 326, 26));
+
+    g.fillStyle = '#110c1d';
+    g.font = `900 56px ${K.FONT_SANS}`;
+    g.fillText(spec.title, mcx, 594);
+
+    g.fillStyle = '#475569';
+    g.font = `700 26px ${K.FONT_SANS}`;
+    g.fillText(spec.sub, mcx, 658);
+
+    g.fillStyle = spec.accent;
+    g.fill(K.roundRectPath(84, 706, cw - 168, 98, 20));
+    g.strokeStyle = '#110c1d';
+    g.lineWidth = 4;
+    g.stroke(K.roundRectPath(84, 706, cw - 168, 98, 20));
+    g.fillStyle = '#110c1d';
+    g.font = `900 52px ${K.FONT_DISPLAY}`;
+    g.fillText(spec.stat, mcx, 758);
+
+    return c;
+  }
+
+  function makeCardBackCanvas() {
+    const cw = 640;
+    const ch = 900;
+    const c = document.createElement('canvas');
+    c.width = cw;
+    c.height = ch;
+    const g = c.getContext('2d');
+
+    g.clip(K.roundRectPath(0, 0, cw, ch, 42));
+    const bg = g.createLinearGradient(0, 0, cw, ch);
+    bg.addColorStop(0, '#7f1d1d');
+    bg.addColorStop(0.5, '#b91c1c');
+    bg.addColorStop(1, '#450a0a');
+    g.fillStyle = bg;
+    g.fillRect(0, 0, cw, ch);
+
+    g.strokeStyle = '#fde047';
+    g.lineWidth = 10;
+    g.stroke(K.roundRectPath(22, 22, cw - 44, ch - 44, 30));
+
+    for (let r = 80; r <= 320; r += 40) {
+      g.strokeStyle = 'rgba(253, 224, 71, 0.35)';
+      g.lineWidth = 3;
+      g.beginPath();
+      g.arc(cw / 2, ch / 2, r, 0, Math.PI * 2);
+      g.stroke();
+    }
+
+    const orb = g.createRadialGradient(cw / 2 - 20, ch / 2 - 20, 4, cw / 2, ch / 2, 120);
+    orb.addColorStop(0, '#ffffff');
+    orb.addColorStop(0.4, '#fde047');
+    orb.addColorStop(1, '#b45309');
+    g.fillStyle = orb;
+    g.beginPath();
+    g.arc(cw / 2, ch / 2, 114, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = '#110c1d';
+    g.lineWidth = 5;
+    g.stroke();
+
+    g.fillStyle = '#fde047';
+    g.font = `900 34px ${K.FONT_MONO}`;
+    g.textAlign = 'center';
+    g.fillText('GOLD EDITION', cw / 2, ch / 2 + 205);
+    return c;
+  }
+
+  function makeFoilPackCanvas(part) {
+    const pw = 680;
+    const ph = part === 'top' ? 180 : 760;
+    const c = document.createElement('canvas');
+    c.width = pw;
+    c.height = ph;
+    const g = c.getContext('2d');
+
+    // Rich Crimson & 24K Gold Luxury Collector Foil Pack!
+    const bg = g.createLinearGradient(0, 0, pw, ph);
+    bg.addColorStop(0, '#991b1b');
+    bg.addColorStop(0.42, '#dc2626');
+    bg.addColorStop(0.68, '#7f1d1d');
+    bg.addColorStop(1, '#450a0a');
+    g.fillStyle = bg;
+    g.fillRect(0, 0, pw, ph);
+
+    g.strokeStyle = 'rgba(253, 224, 71, 0.16)';
+    g.lineWidth = 18;
+    for (let x = -ph; x < pw + ph; x += 52) {
+      g.beginPath();
+      g.moveTo(x, 0);
+      g.lineTo(x + ph * 0.45, ph);
+      g.stroke();
+    }
+
+    const ridgeTop = part === 'top';
+    const rY0 = ridgeTop ? 0 : ph - 54;
+    const rg = g.createLinearGradient(0, rY0, pw, rY0);
+    rg.addColorStop(0, '#d97706');
+    rg.addColorStop(0.3, '#fef08a');
+    rg.addColorStop(0.55, '#b45309');
+    rg.addColorStop(0.8, '#fde047');
+    rg.addColorStop(1, '#92400e');
+    g.fillStyle = rg;
+    g.fillRect(0, rY0, pw, 54);
+    for (let x = 8; x < pw; x += 14) {
+      g.fillStyle = 'rgba(0,0,0,0.34)';
+      g.fillRect(x, rY0, 5, 54);
+    }
+
+    g.strokeStyle = '#fde047';
+    g.lineWidth = 8;
+    g.strokeRect(4, 4, pw - 8, ph - 8);
+
+    if (part === 'top') {
+      g.fillStyle = '#fef08a';
+      g.font = `800 24px ${K.FONT_MONO}`;
+      g.textAlign = 'center';
+      g.fillText(C.packEn, pw / 2, 122);
+      g.fillStyle = '#fde047';
+      g.fillRect(24, ph - 8, pw - 48, 5);
+    } else {
+      g.fillStyle = '#fffdf7';
+      g.fill(K.roundRectPath(56, 110, pw - 112, 230, 24));
+      g.strokeStyle = '#110c1d';
+      g.lineWidth = 5;
+      g.stroke(K.roundRectPath(56, 110, pw - 112, 230, 24));
+
+      g.fillStyle = '#110c1d';
+      g.font = `900 72px ${K.FONT_SANS}`;
+      g.textAlign = 'center';
+      g.fillText(C.packTitle, pw / 2, 212);
+
+      g.fillStyle = '#dc2626';
+      g.font = `800 28px ${K.FONT_SANS}`;
+      g.fillText(C.packSub, pw / 2, 286);
+
+      const cg = g.createRadialGradient(pw / 2 - 16, 510 - 16, 6, pw / 2, 510, 115);
+      cg.addColorStop(0, '#ffffff');
+      cg.addColorStop(0.45, '#fde047');
+      cg.addColorStop(1, '#b45309');
+      g.fillStyle = cg;
+      g.beginPath();
+      g.arc(pw / 2, 510, 110, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = '#110c1d';
+      g.lineWidth = 5;
+      g.stroke();
+
+      g.fillStyle = '#110c1d';
+      g.font = `900 58px ${K.FONT_DISPLAY}`;
+      g.fillText('08', pw / 2, 530);
+    }
+    return c;
+  }
+
+  function drawMesh3D(c, frontTex, backTex, pose) {
+    const { x, y, z = 0, w, h, rotY = 0, rotX = 0, rotZ = 0, pillow = 0, holo = 0.35, alpha = 1 } = pose;
+    if (alpha <= 0.01) return;
+
+    const FOCAL = 1480;
+    const cy = Math.cos(rotY), sy = Math.sin(rotY);
+    const cx = Math.cos(rotX), sx = Math.sin(rotX);
+    const cz = Math.cos(rotZ), sz = Math.sin(rotZ);
+
+    const facingFront = cy * cx >= 0;
+    const tex = facingFront ? frontTex : (backTex || frontTex);
+    const slices = 20;
+
+    const project = (lx, ly, lz) => {
+      const x1 = lx * cy + lz * sy;
+      const z1 = -lx * sy + lz * cy;
+      const y2 = ly * cx - z1 * sx;
+      const z2 = ly * sx + z1 * cx;
+      const x3 = x1 * cz - y2 * sz;
+      const y3 = x1 * sz + y2 * cz;
+
+      const wz = FOCAL + z + z2;
+      if (wz < 80) return null;
+      const sc = FOCAL / wz;
+      return { x: 960 + (x - 960 + x3) * sc, y: 540 + (y - 540 + y3) * sc };
+    };
+
+    c.save();
+    c.globalAlpha = alpha;
+    for (let i = 0; i < slices; i++) {
+      const u0 = i / slices;
+      const u1 = (i + 1) / slices;
+      const lx0 = (u0 - 0.5) * w;
+      const lx1 = (u1 - 0.5) * w;
+      const lz0 = pillow * Math.sin(u0 * Math.PI);
+      const lz1 = pillow * Math.sin(u1 * Math.PI);
+
+      const p00 = project(lx0, -h * 0.5, lz0);
+      const p10 = project(lx1, -h * 0.5, lz1);
+      const p01 = project(lx0, h * 0.5, lz0);
+      const p11 = project(lx1, h * 0.5, lz1);
+      if (!p00 || !p10 || !p01 || !p11) continue;
+
+      const su0 = facingFront ? u0 * tex.width : (1 - u0) * tex.width;
+      const su1 = facingFront ? u1 * tex.width : (1 - u1) * tex.width;
+      const sxSrc = Math.min(su0, su1);
+      const swSrc = Math.max(1, Math.abs(su1 - su0));
+
+      c.save();
+      c.beginPath();
+      c.moveTo(p00.x - 0.6, p00.y - 0.6);
+      c.lineTo(p10.x + 0.6, p10.y - 0.6);
+      c.lineTo(p11.x + 0.6, p11.y + 0.6);
+      c.lineTo(p01.x - 0.6, p01.y + 0.6);
+      c.closePath();
+      c.clip();
+
+      c.setTransform(
+        RS * (p10.x - p00.x), RS * (p10.y - p00.y),
+        RS * (p01.x - p00.x), RS * (p01.y - p00.y),
+        RS * p00.x, RS * p00.y
+      );
+      c.drawImage(tex, sxSrc, 0, swSrc, tex.height, 0, 0, 1, 1);
+
+      const angleHighlight = Math.pow(clamp(1 - Math.abs(Math.sin(rotY * 1.6 + u0 * 2.4 - 0.7)) * 1.3, 0, 1), 2.5);
+      if (holo > 0.01 && angleHighlight > 0.02) {
+        const hue = Math.round(((u0 * 260 + rotY * 180) % 360 + 360) % 360);
+        c.fillStyle = `hsla(${hue}, 95%, 72%, ${holo * 0.52 * angleHighlight})`;
+        c.fillRect(0, 0, 1, 1);
+      }
+      c.restore();
+    }
+    c.restore();
+  }
+
+  function drawCollectorBackdrop(c, t, rayBoost = 0.7) {
+    // Rich Royal Violet & Magenta-Indigo Stage (Vibrant edge-to-edge!)
+    const bg = c.createRadialGradient(960, 500, 60, 960, 540, 1180);
+    bg.addColorStop(0.0, '#581c87');
+    bg.addColorStop(0.55, '#3b0764');
+    bg.addColorStop(1.0, '#1e0538');
+    c.fillStyle = bg;
+    c.fillRect(0, 0, W, H);
+
+    // Rotating volumetric prism rays
+    c.save();
+    c.translate(960, 500);
+    c.rotate(t * 0.22);
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.lineTo(Math.cos(a - 0.08) * 1450, Math.sin(a - 0.08) * 1450);
+      c.lineTo(Math.cos(a + 0.08) * 1450, Math.sin(a + 0.08) * 1450);
+      c.closePath();
+      c.fillStyle = i % 2 === 0 ? `rgba(253, 224, 71, ${0.14 * rayBoost})` : `rgba(247, 37, 133, ${0.12 * rayBoost})`;
+      c.fill();
+    }
+    c.restore();
+
+    // Floating holographic foil confetti
+    for (const cf of CONFETTI) {
+      const y = ((cf.y - t * cf.vy) % H + H) % H;
+      const x = cf.x + Math.sin(t * 2.2 + cf.ph) * 18;
+      c.save();
+      c.translate(x, y);
+      c.rotate(t * cf.rot + cf.ph);
+      c.fillStyle = cf.col;
+      c.fillRect(-cf.s, -cf.s * 0.6, cf.s * 2, cf.s * 1.2);
+      c.restore();
+    }
+  }
+
+  function drawCalloutBanner(c, text, x, y, p, bgHex = '#fde047') {
+    if (p <= 0.02) return;
+    c.save();
+    c.translate(x, y);
+    c.scale(clamp(p, 0.05, 1.2), clamp(p, 0.05, 1.2));
+    c.rotate(-0.08);
+    c.font = `900 54px ${K.FONT_SANS}`;
+    const bw = c.measureText(text).width + 68;
+    c.fillStyle = '#110c1d';
+    c.fill(K.roundRectPath(-bw / 2 + 8, -42 + 8, bw, 84, 16));
+    c.fillStyle = bgHex;
+    c.fill(K.roundRectPath(-bw / 2, -42, bw, 84, 16));
+    c.strokeStyle = '#110c1d';
+    c.lineWidth = 5;
+    c.stroke(K.roundRectPath(-bw / 2, -42, bw, 84, 16));
+    c.fillStyle = '#110c1d';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(text, 0, 3);
+    c.restore();
+  }
+
+  function renderHeroStage(c, t) {
+    // Warm Cream-Gold & Royal-Violet Collector Crest Poster
+    c.fillStyle = '#faf5e8';
+    c.fillRect(0, 0, W, H);
+
+    // Ornate Royal Violet & 24K Gold framing bands
+    c.fillStyle = '#3b0764';
+    c.fillRect(0, 0, W, 86);
+    c.fillRect(0, H - 86, W, 86);
+    c.fillStyle = '#fbbf24';
+    c.fillRect(0, 82, W, 8);
+    c.fillRect(0, H - 90, W, 8);
+
+    c.strokeStyle = '#3b0764';
+    c.lineWidth = 6;
+    c.stroke(K.roundRectPath(44, 112, W - 88, H - 224, 24));
+    c.strokeStyle = '#fbbf24';
+    c.lineWidth = 3;
+    c.stroke(K.roundRectPath(58, 126, W - 116, H - 252, 18));
+
+    // Three collector chapter pills flanking top crest
+    const badges = [
+      { x: 560, col: '#00bbf9', txt: '#03 极简工作流' },
+      { x: 1360, col: '#f72585', txt: '#02 审美坐标系' },
+    ];
+    for (const b of badges) {
+      c.save();
+      c.fillStyle = b.col;
+      c.fill(K.roundRectPath(b.x - 135, 268, 270, 52, 26));
+      c.strokeStyle = '#110c1d';
+      c.lineWidth = 3.5;
+      c.stroke(K.roundRectPath(b.x - 135, 268, 270, 52, 26));
+      c.fillStyle = '#ffffff';
+      c.font = `800 22px ${K.FONT_SANS}`;
+      c.textAlign = 'center';
+      c.fillText(b.txt, b.x, 302);
+      c.restore();
+    }
+
+    // Center 24K Gold Medallion Orb at (960, 294)
+    const dropK = clamp((t - 3.65) / (T_LAND - 3.65), 0, 1);
+    const my = dropK < 1 ? lerp(-110, 294, E.outBack(dropK)) : 294 + Math.sin((t - T_LAND) * 3.2) * 5;
+    c.save();
+    const mg = c.createRadialGradient(940, my - 22, 4, 960, my, 82);
+    mg.addColorStop(0, '#ffffff');
+    mg.addColorStop(0.45, '#fde047');
+    mg.addColorStop(1, '#d97706');
+    c.fillStyle = mg;
+    c.beginPath();
+    c.arc(960, my, 78, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = '#110c1d';
+    c.lineWidth = 5;
+    c.stroke();
+    c.fillStyle = '#110c1d';
+    c.font = `900 54px ${K.FONT_DISPLAY}`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText('01', 960, my + 3);
+    c.restore();
+
+    const kP = win(t, 3.68, 0.35, E.outQuart);
+    const tP = spring(t - 3.68, { k: 230, c: 17 });
+    const sP = win(t, 3.88, 0.42, E.outCubic);
+
+    if (kP > 0.01) {
+      c.save();
+      c.globalAlpha = kP;
+      c.fillStyle = '#3b0764';
+      c.font = `900 24px ${K.FONT_MONO}`;
+      K.drawTrackingText(c, C.kicker, 960, lerp(468, 452, kP), 4.2, 'center');
+      c.restore();
+    }
+    if (tP > 0.01) {
+      c.save();
+      c.translate(960, 588);
+      const sc = lerp(0.84, 1.0, clamp(tP, 0, 1.15));
+      c.scale(sc, sc);
+      const titleSz = K.fitTextSize(c, C.title, 1520, 146, 900, K.FONT_SANS, 64);
+      c.font = `900 ${titleSz}px ${K.FONT_SANS}`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillStyle = '#fbbf24';
+      c.fillText(C.title, 10, 10);
+      c.lineWidth = 11;
+      c.strokeStyle = '#110c1d';
+      c.strokeText(C.title, 0, 0);
+      c.fillStyle = '#3b0764';
+      c.fillText(C.title, 0, 0);
+      c.restore();
+    }
+    if (sP > 0.01) {
+      c.save();
+      c.globalAlpha = sP;
+      const py = lerp(742, 720, sP);
+      c.font = `800 34px ${K.FONT_SANS}`;
+      const sw = c.measureText(C.sub).width + 96;
+      c.fillStyle = '#110c1d';
+      c.fill(K.roundRectPath(960 - sw / 2 + 7, py - 34 + 7, sw, 68, 16));
+      c.fillStyle = '#3b0764';
+      c.fill(K.roundRectPath(960 - sw / 2, py - 34, sw, 68, 16));
+      c.strokeStyle = '#fbbf24';
+      c.lineWidth = 3.5;
+      c.stroke(K.roundRectPath(960 - sw / 2, py - 34, sw, 68, 16));
+      c.fillStyle = '#fde047';
+      K.drawTrackingText(c, C.sub, 960, py + 9, 2.0, 'center');
+      c.restore();
+    }
+  }
+
+  Cine.scene({
+    title: '19 · 流光礼盒揭秘',
+    duration: 6,
+    fps: 30,
+    fonts: [`900 146px ${K.FONT_SANS}`, `900 124px ${K.FONT_DISPLAY}`, `900 24px ${K.FONT_MONO}`],
+    cues: [
+      { t: 0.40, sfx: 'foil_tear', gain: 0.92, pan: 0 },
+      { t: 0.68, sfx: 'card_whoosh', gain: 0.76, pan: -0.32 },
+      { t: 1.32, sfx: 'card_whoosh', gain: 0.80, pan: 0.32 },
+      { t: 2.06, sfx: 'riser_short', gain: 0.64, pan: 0 },
+      { t: 2.68, sfx: 'foil_flip_flash', gain: 0.96, pan: 0 },
+      { t: 3.60, sfx: 'portal_dive', gain: 0.88, pan: 0 },
+      { t: 4.10, sfx: 'orb_land', gain: 0.86, pan: 0 },
+    ],
+    setup() {
+      const rng = Cine.rng(1908);
+      const cols = ['#fde047', '#00bbf9', '#f72585', '#c084fc'];
+      CONFETTI = Array.from({ length: 42 }, (_, i) => ({
+        x: rng() * W,
+        y: rng() * H,
+        vy: 35 + rng() * 55,
+        s: 5 + rng() * 7,
+        rot: (rng() - 0.5) * 4,
+        ph: rng() * Math.PI * 2,
+        col: cols[i % cols.length],
+      }));
+
+      TEX.packTop = makeFoilPackCanvas('top');
+      TEX.packBody = makeFoilPackCanvas('body');
+      TEX.back = makeCardBackCanvas();
+      TEX.c3 = makeCardCanvas({
+        num: C.c3Num, badge: 'CHAPTER III', title: C.c3Title, sub: C.c3Sub, stat: C.c3Stat,
+        accent: '#00bbf9', bgTop: '#0369a1', bgMid: '#0284c7', bgBot: '#082f49', isGold: false,
+      });
+      TEX.c2 = makeCardCanvas({
+        num: C.c2Num, badge: 'CHAPTER II', title: C.c2Title, sub: C.c2Sub, stat: C.c2Stat,
+        accent: '#f72585', bgTop: '#9d174d', bgMid: '#db2777', bgBot: '#500724', isGold: false,
+      });
+      TEX.c1 = makeCardCanvas({
+        num: C.c1Num, badge: 'GOLD EDITION', title: C.c1Title, sub: C.c1Sub, stat: C.c1Stat,
+        accent: '#fbbf24', bgTop: '#b45309', bgMid: '#d97706', bgBot: '#451a03', isGold: true,
+      });
+    },
+    render(t) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      if (t >= T_RUSH1) {
+        const zOut = E.outExpo(inv(T_RUSH1, 4.22, t));
+        const sc = lerp(2.2, 1.0, zOut);
+        ctx.save();
+        ctx.translate(960, 540);
+        ctx.scale(sc, sc);
+        ctx.translate(-960, -540);
+        renderHeroStage(ctx, t);
+        ctx.restore();
+
+        const fl = 1 - inv(T_RUSH1, T_RUSH1 + 0.26, t);
+        if (fl > 0.01) {
+          ctx.fillStyle = `rgba(254, 240, 138, ${0.46 * fl})`;
+          ctx.fillRect(0, 0, W, H);
+        }
+        if (!Cine.NOLABEL && C.brand) {
+          ctx.save();
+          ctx.globalAlpha = 0.6;
+          ctx.fillStyle = '#fde047';
+          ctx.font = `700 13px ${K.FONT_MONO}`;
+          K.drawTrackingText(ctx, C.brand, W - 48, H - 34, 1.5, 'right');
+          ctx.restore();
+        }
+        return;
+      }
+
+      const rushU = t >= T_RUSH0 ? E.inQuart(inv(T_RUSH0, T_RUSH1, t)) : 0;
+      const rushScale = Math.exp(rushU * Math.log(4.4));
+
+      ctx.save();
+      if (rushU > 0.001) {
+        ctx.translate(960, 500);
+        ctx.scale(rushScale, rushScale);
+        ctx.translate(-960, -500);
+      }
+
+      const boost = t >= T_FLIP0 ? 1.5 : 0.85;
+      drawCollectorBackdrop(ctx, t, boost);
+
+      // 1. Oversized Crimson-Gold Collector Foil Pack (0.0 -> 1.95s)
+      const packDrop = win(t, 1.52, 0.44, E.inCubic);
+      if (packDrop < 0.99) {
+        const packY = lerp(575, 1380, packDrop) + Math.sin(t * 2.8) * 8;
+        const packRotY = Math.sin(t * 1.8) * 0.14;
+        const packRotZ = Math.sin(t * 1.1) * 0.03;
+
+        drawMesh3D(ctx, TEX.packBody, TEX.packBody, {
+          x: 960, y: packY + 75, z: -30, w: 560, h: 630,
+          rotY: packRotY, rotZ: packRotZ, pillow: 52, holo: 0.3, alpha: 1 - packDrop * 0.4,
+        });
+
+        const tearK = win(t, T_TEAR, 0.36, E.outCubic);
+        drawMesh3D(ctx, TEX.packTop, TEX.packTop, {
+          x: 960 + tearK * 150, y: packY - 300 - tearK * 580, z: -30, w: 560, h: 145,
+          rotY: packRotY + tearK * 0.45, rotZ: packRotZ - tearK * 0.65, pillow: 38, holo: 0.35, alpha: 1 - tearK,
+        });
+
+        if (t >= T_TEAR - 0.05 && t < T_TEAR + 0.26) {
+          const lk = inv(T_TEAR - 0.05, T_TEAR + 0.26, t);
+          const lx = lerp(600, 1340, clamp(lk * 1.4));
+          ctx.strokeStyle = `rgba(255, 255, 255, ${1 - lk})`;
+          ctx.lineWidth = 9 * (1 - lk) + 2;
+          ctx.beginPath();
+          ctx.moveTo(600, packY - 228);
+          ctx.lineTo(lx, packY - 228);
+          ctx.stroke();
+        }
+      }
+
+      // 2. Collector Card #03 rises & DOCKS ON THE LEFT FLANK (forms 3-Card Triptych Fan!)
+      if (t >= 0.64) {
+        const rise = E.outQuart(inv(0.64, 1.08, t));
+        const dock = E.inOutCubic(inv(1.06, 1.56, t));
+        drawMesh3D(ctx, TEX.c3, TEX.back, {
+          x: lerp(960, 345, dock),
+          y: lerp(740, 500, rise) + dock * 42,
+          z: lerp(220, -60, rise) + dock * 110,
+          w: 440, h: 618,
+          rotY: lerp(-0.22, 0.22, dock),
+          rotZ: lerp(0, -0.11, dock),
+          holo: 0.55,
+          alpha: clamp(rise * 1.5, 0, 1),
+        });
+      }
+
+      // 3. Collector Card #02 rises & DOCKS ON THE RIGHT FLANK!
+      if (t >= 1.28) {
+        const rise = E.outQuart(inv(1.28, 1.72, t));
+        const dock = E.inOutCubic(inv(1.70, 2.18, t));
+        drawMesh3D(ctx, TEX.c2, TEX.back, {
+          x: lerp(960, 1575, dock),
+          y: lerp(740, 500, rise) + dock * 42,
+          z: lerp(220, -60, rise) + dock * 110,
+          w: 440, h: 618,
+          rotY: lerp(0.22, -0.22, dock),
+          rotZ: lerp(0, 0.11, dock),
+          holo: 0.55,
+          alpha: clamp(rise * 1.5, 0, 1),
+        });
+      }
+
+      // 4. Hero #01 Gold Card: descends center-stage between #03 & #02 -> 180-deg Holo Flip!
+      if (t >= 1.98) {
+        const enter = E.outBack(inv(1.98, 2.56, t), 1.15);
+        const flipU = E.inOutCubic(inv(T_FLIP0, T_FLIP1, t));
+        const rotY = Math.PI * (1 - flipU) + (flipU >= 1 ? Math.sin((t - T_FLIP1) * 4.0) * 0.14 : 0);
+
+        drawMesh3D(ctx, TEX.c1, TEX.back, {
+          x: 960, y: lerp(-360, 520, enter), z: lerp(160, -80, enter),
+          w: 510, h: 716, rotY, rotX: (1 - enter) * 0.18, holo: 0.92, alpha: clamp(enter * 1.4, 0, 1),
+        });
+
+        if (t >= T_FLIP0 + 0.12 && t < T_FLIP0 + 0.72) {
+          const fk = inv(T_FLIP0 + 0.12, T_FLIP0 + 0.72, t);
+          ctx.strokeStyle = `rgba(254, 240, 138, ${0.92 * (1 - fk)})`;
+          ctx.lineWidth = 7 * (1 - fk) + 1.5;
+          ctx.beginPath();
+          ctx.arc(960, 520, 180 + E.outCubic(fk) * 520, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+
+      // Callouts
+      if (t >= 0.42 && t < 1.24) {
+        const p1 = spring(t - 0.42, { k: 320, c: 15 }) * (1 - win(t, 1.0, 0.24, E.inCubic));
+        drawCalloutBanner(ctx, C.callout1, 1440, 250, p1, '#fde047');
+      }
+      if (t >= 2.76 && t < 3.58) {
+        const p2 = spring(t - 2.76, { k: 320, c: 15 }) * (1 - rushU);
+        drawCalloutBanner(ctx, C.callout2, 960, 118, p2, '#fde047');
+      }
+
+      ctx.restore();
+      K.drawCornerSignature(ctx, C.brand, t, 0.34);
+    },
+  });
+})();
+</script>
+</body>
+</html>

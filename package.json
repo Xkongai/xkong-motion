@@ -1,0 +1,73 @@
+{
+  "name": "xkong-motion",
+  "version": "1.0.0",
+  "description": "Pure-code motion video engine & self-contained AI Agent Skill: 30+ curated deterministic HTML5/WebGL2 video styles with zero-copyright 48kHz procedural audio.",
+  "author": "小孔的Ai奇异点 (XKong)",
+  "license": "MIT",
+  "type": "commonjs",
+  "homepage": "https://xkongai.github.io/xkong-motion/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Xkongai/xkong-motion.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Xkongai/xkong-motion/issues"
+  },
+  "keywords": [
+    "agent-skill",
+    "agent-skills",
+    "claude-code-skills",
+    "claude-skills",
+    "codex",
+    "cursor",
+    "antigravity",
+    "motion-graphics",
+    "video-engine",
+    "pure-code-video",
+    "webgl2",
+    "canvas",
+    "playwright",
+    "ffmpeg",
+    "procedural-audio",
+    "animation"
+  ],
+  "files": [
+    "SKILL.md",
+    "AGENTS.md",
+    "README.md",
+    "README.en.md",
+    "SECURITY.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "test-prompts.json",
+    "make.js",
+    "render.js",
+    "lib/",
+    "audio/",
+    "comp/",
+    "scripts/",
+    "references/",
+    "styles/",
+    "docs/"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "setup": "node scripts/setup.js",
+    "doctor": "node scripts/setup.js --check",
+    "list": "node make.js list",
+    "info": "node make.js info",
+    "verify": "node scripts/verify.js",
+    "preflight": "node scripts/preflight.js",
+    "board": "node scripts/board.js",
+    "prefs": "node scripts/prefs.js",
+    "clean": "node make.js clean",
+    "cover": "node make.js cover",
+    "reel": "node make.js reel all",
+    "validate": "node scripts/validate-repo.js"
+  },
+  "dependencies": {
+    "playwright-core": "^1.52.0"
+  }
+}

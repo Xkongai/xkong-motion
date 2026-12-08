@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>11 · 瑞士国际排印 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, smoothstep, win, E, spring } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    kicker: '11 · SWISS KINETIC POSTER',
+    gridMeta: '120 BPM / GRID 12×6',
+    word1: '克制',
+    word2: '精准',
+    word3: '有力',
+    title: '少即是多',
+    sub: '百二十拍整屏反转 · 红黑撞色卡点视觉海报',
+    brand: '',
+  });
+
+  const stage = Cine.makeStage('#f3efe6');
+  const { ctx } = Cine.canvas2d(stage, 1);
+  const paperCanvas = K.makePaperTexture(W, H, 18);
+
+  const PAD_X = 88;
+  const PAD_Y = 72;
+  const GW = W - PAD_X * 2;
+  const GH = H - PAD_Y * 2;
+  const CW = GW / 12;
+  const RH = GH / 6;
+
+  function drawGridOverlay(c, strokeCol, alpha = 1) {
+    c.save();
+    c.globalAlpha = alpha;
+    c.strokeStyle = strokeCol;
+    c.lineWidth = 1;
+    for (let i = 0; i <= 12; i++) {
+      const x = PAD_X + i * CW;
+      c.beginPath(); c.moveTo(x, PAD_Y); c.lineTo(x, PAD_Y + GH); c.stroke();
+    }
+    for (let j = 0; j <= 6; j++) {
+      const y = PAD_Y + j * RH;
+      c.beginPath(); c.moveTo(PAD_X, y); c.lineTo(PAD_X + GW, y); c.stroke();
+    }
+    c.restore();
+  }
+
+  Cine.scene({
+    title: '11 · 瑞士国际排印',
+    duration: 10,
+    fps: 30,
+    fonts: [
+      `900 220px ${K.FONT_SANS}`,
+      `900 186px ${K.FONT_SANS}`,
+      `900 240px ${K.FONT_DISPLAY}`,
+      `700 26px ${K.FONT_SANS}`,
+      `700 15px ${K.FONT_MONO}`,
+    ],
+    cues: [
+      { t: 0.05, sfx: 'grid_zip', gain: 0.72, pan: -0.2 },
+      { t: 0.50, sfx: 'type_clack', gain: 0.76, pan: -0.25 },
+      { t: 1.00, sfx: 'type_clack', gain: 0.78, pan: 0.25 },
+      { t: 1.50, sfx: 'type_clack', gain: 0.80, pan: 0 },
+      { t: 2.00, sfx: 'swiss_slam', gain: 0.90, pan: 0 },
+      { t: 3.00, sfx: 'type_clack', gain: 0.78, pan: -0.2 },
+      { t: 4.20, sfx: 'swiss_slam', gain: 0.90, pan: 0 },
+      { t: 5.50, sfx: 'grid_zip', gain: 0.72, pan: 0.25 },
+      { t: 6.40, sfx: 'swiss_slam', gain: 0.92, pan: 0 },
+    ],
+    render(t) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      const beat = Math.floor(t * 2); // 120 BPM discrete counter
+      const beatFrac = (t * 2) % 1;
+      const pulse = Math.exp(-beatFrac * 5.5);
+
+      // ACT I (0.0 -> 2.0s): Warm Cotton Paper + Giant Cropped Numerals + Kinetic Word Blocks
+      if (t < 2.0) {
+        ctx.fillStyle = '#f3efe6';
+        ctx.fillRect(0, 0, W, H);
+        drawGridOverlay(ctx, 'rgba(17,17,17,0.14)', win(t, 0, 0.45, E.outExpo));
+
+        // Giant faded index behind bars
+        ctx.save();
+        ctx.fillStyle = 'rgba(17,17,17,0.06)';
+        ctx.font = `900 520px ${K.FONT_DISPLAY}`;
+        ctx.textAlign = 'right';
+        ctx.fillText(`0${Math.min(3, Math.floor(t / 0.5) + 1)}`, W - 64, H - 56);
+        ctx.restore();
+
+        // 0.5s Beat Words sliding alternately
+        const b1 = win(t, 0.45, 0.22, E.outExpo);
+        if (b1 > 0.01) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'multiply';
+          ctx.fillStyle = '#e12d29';
+          ctx.fillRect(PAD_X, PAD_Y + RH * 0.4, CW * 5.2 * b1, RH * 1.15);
+          ctx.fillStyle = '#111111';
+          ctx.font = `900 165px ${K.FONT_SANS}`;
+          ctx.textBaseline = 'middle';
+          ctx.textAlign = 'left';
+          ctx.fillText(C.word1, PAD_X + CW * 5.5 + lerp(80, 0, b1), PAD_Y + RH * 1.0);
+          ctx.restore();
+        }
+        const b2 = win(t, 0.95, 0.22, E.outExpo);
+        if (b2 > 0.01) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'multiply';
+          ctx.fillStyle = '#111111';
+          ctx.fillRect(W - PAD_X - CW * 4.8 * b2, PAD_Y + RH * 2.4, CW * 4.8 * b2, RH * 1.15);
+          ctx.fillStyle = '#111111';
+          ctx.font = `900 165px ${K.FONT_SANS}`;
+          ctx.textBaseline = 'middle';
+          ctx.textAlign = 'right';
+          ctx.fillText(C.word2, W - PAD_X - CW * 5.2 - lerp(80, 0, b2), PAD_Y + RH * 3.0);
+          ctx.restore();
+        }
+        const b3 = win(t, 1.45, 0.22, E.outExpo);
+        if (b3 > 0.01) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'multiply';
+          ctx.fillStyle = '#e12d29';
+          ctx.beginPath();
+          ctx.arc(PAD_X + CW * 9.2, PAD_Y + RH * 4.4, 240 * b3, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#111111';
+          ctx.font = `900 165px ${K.FONT_SANS}`;
+          ctx.textBaseline = 'middle';
+          ctx.textAlign = 'left';
+          ctx.fillText(C.word3, PAD_X + CW * 0.8 + lerp(-90, 0, b3), PAD_Y + RH * 4.65);
+          ctx.restore();
+        }
+      }
+
+      // ACT II (2.0 -> 4.2s): Full-Bleed Signal Red Poster + Rotating Bauhaus Target + Inverted Cream Typography
+      else if (t < 4.2) {
+        const tL = t - 2.0;
+        ctx.fillStyle = '#e12d29';
+        ctx.fillRect(0, 0, W, H);
+        drawGridOverlay(ctx, 'rgba(243,239,230,0.16)', 1);
+
+        // Rotating 36-spoke radial architectural target on right half
+        const rot = tL * 0.65;
+        const tCx = 1310;
+        const tCy = 540;
+        ctx.save();
+        ctx.translate(tCx, tCy);
+        ctx.rotate(rot);
+        for (let r = 0; r < 5; r++) {
+          const rad = 110 + r * 85 + pulse * 14;
+          ctx.strokeStyle = r % 2 === 0 ? '#111111' : '#f3efe6';
+          ctx.lineWidth = r % 2 === 0 ? 18 : 6;
+          ctx.setLineDash(r % 2 === 0 ? [90, 38] : []);
+          ctx.beginPath();
+          ctx.arc(0, 0, rad, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#111111';
+        ctx.beginPath();
+        ctx.arc(0, 0, 58, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Left Giant Cream & Black 120 BPM Strobe Cards
+        const words = [C.word1, C.word2, C.word3, C.title];
+        const idx = Math.min(3, Math.floor(tL / 0.52));
+        const enter = win(tL - idx * 0.52, 0, 0.20, E.outExpo);
+
+        ctx.save();
+        // Solid obsidian kinetic slab anchored col 1..7
+        ctx.fillStyle = '#111111';
+        ctx.fillRect(PAD_X, PAD_Y + RH * 0.65, CW * 6.4, RH * 4.7);
+
+        // Running ticker stripe across top of slab
+        ctx.fillStyle = '#f3efe6';
+        ctx.font = `700 15px ${K.FONT_MONO}`;
+        ctx.textAlign = 'left';
+        K.drawTrackingText(ctx, `${C.kicker}  //  0${idx + 1}`, PAD_X + 36, PAD_Y + RH * 1.15, 3, 'left');
+
+        // Crisp high-impact keyword punching vertically into slab
+        ctx.beginPath();
+        ctx.rect(PAD_X, PAD_Y + RH * 1.35, CW * 6.4, RH * 2.9);
+        ctx.clip();
+        ctx.fillStyle = idx === 3 ? '#f59e0b' : '#f3efe6';
+        const fSize = idx === 3 ? 132 : 210;
+        ctx.font = `900 ${fSize}px ${K.FONT_SANS}`;
+        ctx.textBaseline = 'middle';
+        ctx.fillText(words[idx], PAD_X + 34, PAD_Y + RH * 2.8 + lerp(160, 0, enter));
+        ctx.restore();
+
+        // Bottom rule tag on slab
+        ctx.fillStyle = 'rgba(243,239,230,0.72)';
+        ctx.font = `500 22px ${K.FONT_SANS}`;
+        ctx.textAlign = 'left';
+        ctx.fillText('1957–2026 SWISS MODULAR SYSTEM', PAD_X + 36, PAD_Y + RH * 4.85);
+      }
+
+      // ACT III (4.2 -> 6.4s): Full-Bleed Carbon Black Constructivist Diagonal Ribbons
+      else if (t < 6.4) {
+        const tL = t - 4.2;
+        ctx.fillStyle = '#111111';
+        ctx.fillRect(0, 0, W, H);
+        drawGridOverlay(ctx, 'rgba(243,239,230,0.08)', 1);
+
+        // Diagonal 28-deg red and cream graphic beams sweeping across center
+        ctx.save();
+        ctx.translate(W * 0.5, H * 0.5);
+        ctx.rotate(-0.36);
+        const slideA = lerp(-900, 120, win(tL, 0, 0.7, E.outExpo));
+        const slideB = lerp(900, -140, win(tL, 0.25, 0.75, E.outExpo));
+
+        ctx.fillStyle = '#e12d29';
+        ctx.fillRect(-1400, -170, 2800, 150);
+        ctx.fillStyle = '#f3efe6';
+        ctx.fillRect(-1400, 35, 2800, 140);
+
+        ctx.fillStyle = '#f3efe6';
+        ctx.font = `900 102px ${K.FONT_SANS}`;
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'center';
+        ctx.fillText(`${C.word1} · ${C.word2} · ${C.word3}`, slideA, -95);
+
+        ctx.fillStyle = '#111111';
+        ctx.font = `900 92px ${K.FONT_DISPLAY}`;
+        ctx.fillText('GRID 12×6  /  TYPOGRAPHY', slideB, 106);
+        ctx.restore();
+
+        // Giant Signal Red & Ochre circles locking top-left / bottom-right corners
+        const cSc = clamp(spring(tL, { k: 240, c: 20 }), 0, 1.05);
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath(); ctx.arc(1740, 180, 150 * cSc, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#e12d29';
+        ctx.beginPath(); ctx.arc(190, 910, 180 * cSc, 0, Math.PI * 2); ctx.fill();
+      }
+
+      // ACT IV (6.4 -> 10.0s): Iconic Inverse-Split Climax Poster ("少即是多" dual-clipped across Signal Red & Cotton Cream)
+      else {
+        const tL = t - 6.4;
+        const splitX = lerp(W * 0.5, W * 0.46 + Math.sin(tL * 1.4) * 18, win(tL, 0, 0.55, E.outExpo));
+
+        // Left field: Signal Red; Right field: Warm Cotton Paper
+        ctx.fillStyle = '#e12d29';
+        ctx.fillRect(0, 0, splitX, H);
+        ctx.fillStyle = '#f3efe6';
+        ctx.fillRect(splitX, 0, W - splitX, H);
+
+        drawGridOverlay(ctx, 'rgba(17,17,17,0.12)', 1);
+
+        // Orbiting inverse semicircle straddling split seam
+        const discY = 540;
+        const R = 320 * clamp(spring(tL, { k: 220, c: 19 }), 0, 1.03);
+        ctx.save();
+        ctx.beginPath(); ctx.rect(0, 0, splitX, H); ctx.clip();
+        ctx.fillStyle = '#111111';
+        ctx.beginPath(); ctx.arc(splitX, discY, R, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+
+        ctx.save();
+        ctx.beginPath(); ctx.rect(splitX, 0, W - splitX, H); ctx.clip();
+        ctx.fillStyle = '#e12d29';
+        ctx.beginPath(); ctx.arc(splitX, discY, R, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+
+        // Hero display headline "少即是多" straddling exact split seam with razor-sharp inverse dual clipping!
+        const hIn = win(tL, 0.10, 0.45, E.outExpo);
+        const hy = 530 + lerp(55, 0, hIn);
+        ctx.font = `900 198px ${K.FONT_SANS}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        // Left half of headline in Cream (#f3efe6) over Red/Black
+        ctx.save();
+        ctx.beginPath(); ctx.rect(0, 0, splitX, H); ctx.clip();
+        ctx.fillStyle = '#f3efe6';
+        ctx.fillText(C.title, W * 0.5, hy);
+        ctx.restore();
+
+        // Right half of headline: Black (#111111) outside red circle, Cream inside red circle
+        ctx.save();
+        ctx.beginPath(); ctx.rect(splitX, 0, W - splitX, H); ctx.clip();
+        ctx.fillStyle = '#111111';
+        ctx.fillText(C.title, W * 0.5, hy);
+        ctx.beginPath(); ctx.arc(splitX, discY, R, 0, Math.PI * 2); ctx.clip();
+        ctx.fillStyle = '#f3efe6';
+        ctx.fillText(C.title, W * 0.5, hy);
+        ctx.restore();
+
+        // Crisp Editorial Top Rule & Bottom Subtitle Bar
+        const sIn = win(tL, 0.35, 0.65, E.outCubic);
+        if (sIn > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = sIn;
+          ctx.fillStyle = '#111111';
+          ctx.fillRect(PAD_X, PAD_Y, GW, 4);
+          ctx.fillRect(PAD_X, H - PAD_Y - 4, GW, 4);
+
+          ctx.font = `700 15px ${K.FONT_MONO}`;
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#f3efe6';
+          K.drawTrackingText(ctx, C.kicker, PAD_X, PAD_Y + 34, 3.2, 'left');
+          ctx.textAlign = 'right';
+          ctx.fillStyle = '#111111';
+          ctx.fillText(C.gridMeta, W - PAD_X, PAD_Y + 34);
+
+          // Centered lower-third Swiss pill plate
+          ctx.fillStyle = '#111111';
+          ctx.fillRect(W * 0.5 - 380, H - PAD_Y - 82, 760, 52);
+          ctx.fillStyle = '#f3efe6';
+          ctx.font = `500 24px ${K.FONT_SANS}`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          K.drawTrackingText(ctx, C.sub, W * 0.5, H - PAD_Y - 56, 1.4, 'center');
+          ctx.restore();
+        }
+      }
+
+      // Cotton paper print grain overprint across every act
+      ctx.save();
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.globalAlpha = 0.34;
+      ctx.drawImage(paperCanvas, 0, 0, W, H);
+      ctx.restore();
+
+      const vig = ctx.createRadialGradient(W * 0.5, H * 0.5, W * 0.3, W * 0.5, H * 0.5, W * 0.72);
+      vig.addColorStop(0, 'rgba(0,0,0,0)');
+      vig.addColorStop(1, 'rgba(0,0,0,0.16)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, W, H);
+
+      K.drawCornerSignature(ctx, C.brand, t, 0.25);
+    },
+  });
+})();
+</script>
+</body>
+</html>

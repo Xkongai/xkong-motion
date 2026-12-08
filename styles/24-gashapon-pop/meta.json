@@ -1,0 +1,24 @@
+{
+  "id": "24",
+  "slug": "gashapon-pop",
+  "name": "复古玻璃扭蛋机",
+  "nameEn": "Retro Coral-Chrome Gashapon Dome & 3D Capsule Pop",
+  "category": "创意盲盒 / 好物开箱 / 新鲜干货",
+  "description": "珊瑚红镀铬扭蛋机玻璃球罩内十四颗双色扭蛋翻滚，金属旋钮两度卡顿拧动吐出纯金水晶扭蛋，弹跳破壳迸发皇冠金光。",
+  "tags": [
+    "玻璃球罩",
+    "金属旋钮",
+    "三维破壳"
+  ],
+  "palette": [
+    "#ef4444",
+    "#fbbf24",
+    "#38bdf8",
+    "#fff7ed"
+  ],
+  "duration": 6,
+  "fps": 30,
+  "mb": 4,
+  "shutter": 0.5,
+  "audioProfile": "gashapon"
+}

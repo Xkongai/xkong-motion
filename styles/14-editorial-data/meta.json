@@ -1,0 +1,24 @@
+{
+  "id": "14",
+  "slug": "editorial-data",
+  "name": "华尔街财经动态画报",
+  "nameEn": "Editorial Data Journal",
+  "category": "商业财经 / 行业研报",
+  "description": "暖米色财经报刊版面内双线趋势图实时攀升，荧光笔顺势划出核心结论。",
+  "tags": [
+    "财经报刊",
+    "动态图表",
+    "荧光批注"
+  ],
+  "palette": [
+    "#f5ebe0",
+    "#18181b",
+    "#0f766e",
+    "#facc15"
+  ],
+  "duration": 10,
+  "fps": 30,
+  "mb": 2,
+  "shutter": 0.45,
+  "audioProfile": "editorial"
+}

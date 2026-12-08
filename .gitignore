@@ -1,0 +1,11 @@
+node_modules/
+frames/
+out/
+output/
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+npm-debug.log*
+.env
+.env.*

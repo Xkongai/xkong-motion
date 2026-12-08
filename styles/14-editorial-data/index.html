@@ -1,0 +1,529 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>14 · 多维财经报刊数据画报 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, smoothstep, win, E, rng } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    kicker: '14 · EDITORIAL DATA JOURNAL',
+    title: '让枯燥数据自己说话',
+    sub: '多维财经画报 · 趋势拆解、份额竞速与放大镜追踪',
+    paperHead: 'THE MARKET CHRONICLE  ·  GLOBAL INSIGHT',
+    paperVol: 'VOL. XIV  //  INDEX SAMPLE · Q4 VISUAL',
+    brand: '',
+  });
+
+  const stage = Cine.makeStage('#efe8da');
+  const { ctx } = Cine.canvas2d(stage, 1);
+
+  // Procedural fine linen-newsprint paper fiber texture
+  const paperCanvas = document.createElement('canvas');
+  paperCanvas.width = W;
+  paperCanvas.height = H;
+  const pctx = paperCanvas.getContext('2d');
+  const rand = rng(1414);
+  pctx.fillStyle = '#f2ebdc';
+  pctx.fillRect(0, 0, W, H);
+  pctx.strokeStyle = 'rgba(120, 96, 68, 0.045)';
+  pctx.lineWidth = 1;
+  for (let i = 0; i < 1900; i++) {
+    const x = rand() * W, y = rand() * H, l = 4 + rand() * 14, a = rand() * Math.PI * 2;
+    pctx.beginPath(); pctx.moveTo(x, y); pctx.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); pctx.stroke();
+  }
+
+  // Deterministic dataset across 18 time points (Module 1 Main Curve + OHLC + Volume)
+  const sPrimary = [95, 114, 110, 102, 128, 145, 138, 152, 174, 184, 172, 168, 198, 224, 242, 276, 336, 362];
+  const sBench   = [102, 104, 101, 98, 112, 124, 120, 128, 140, 146, 138, 140, 150, 156, 164, 172, 178, 182];
+  const sVol     = [0.30, 0.42, 0.36, 0.28, 0.55, 0.62, 0.48, 0.68, 0.72, 0.64, 0.50, 0.56, 0.78, 0.86, 0.82, 0.92, 0.98, 0.95];
+  const N = sPrimary.length;
+
+  const MX = 92;
+  const SPLIT_X = 1144;
+  const COL_TOP = 286;
+  const COL_MID = 636;
+  const COL_BOT = 972;
+
+  function mapMainPt(idx, val) {
+    const chX = MX + 46;
+    const chY = COL_TOP + 54;
+    const chW = SPLIT_X - MX - 88;
+    const chH = COL_MID - COL_TOP - 134;
+    return {
+      x: chX + (idx / (N - 1)) * chW,
+      y: chY + chH - clamp((val - 80) / 310, 0, 1.05) * chH,
+      chX, chY, chW, chH,
+    };
+  }
+
+  function drawModule1MainChart(c, t, isMagnified) {
+    const { chX, chY, chW, chH } = mapMainPt(0, 100);
+    c.save();
+    c.fillStyle = '#18181b';
+    c.font = `700 13px ${K.FONT_MONO}`;
+    c.textAlign = 'left';
+    c.fillText('01 / QUARTERLY GROWTH & VOLUME PROFILE', chX, COL_TOP + 28);
+
+    // Subtle horizontal dashed grid lines
+    c.strokeStyle = 'rgba(24, 24, 27, 0.14)';
+    c.setLineDash([5, 5]);
+    c.font = `600 12px ${K.FONT_MONO}`;
+    c.fillStyle = 'rgba(24, 24, 27, 0.48)';
+    c.textAlign = 'right';
+    for (let g = 0; g <= 3; g++) {
+      const gy = chY + chH - (g / 3) * chH;
+      c.beginPath(); c.moveTo(chX, gy); c.lineTo(chX + chW, gy); c.stroke();
+      if (!isMagnified) c.fillText(String(80 + g * 100), chX - 10, gy + 4);
+    }
+    c.setLineDash([]);
+
+    const drawP = win(t, 0.35, 4.1, E.inOutCubic);
+    const ptsMax = drawP * (N - 1);
+    const lastIdx = Math.floor(ptsMax);
+    const frac = ptsMax - lastIdx;
+
+    // Bottom Volume Histogram Bars synced to live curve progression
+    for (let i = 0; i <= lastIdx; i++) {
+      const p = mapMainPt(i, sPrimary[i]);
+      const up = i === 0 || sPrimary[i] >= sPrimary[i - 1];
+      const vh = sVol[i] * 42 * (i === lastIdx ? clamp(frac * 1.4, 0.2, 1) : 1);
+      c.fillStyle = up ? 'rgba(15, 118, 110, 0.34)' : 'rgba(220, 38, 38, 0.30)';
+      c.fillRect(p.x - 8, chY + chH + 34 - vh, 16, vh);
+    }
+
+    if (ptsMax > 0.15) {
+      // Benchmark Dashed Line
+      c.strokeStyle = '#78716c';
+      c.lineWidth = 2.2;
+      c.setLineDash([7, 5]);
+      c.beginPath();
+      for (let i = 0; i <= lastIdx; i++) {
+        const p = mapMainPt(i, sBench[i]);
+        if (i === 0) c.moveTo(p.x, p.y); else c.lineTo(p.x, p.y);
+      }
+      if (lastIdx < N - 1) {
+        const pA = mapMainPt(lastIdx, sBench[lastIdx]);
+        const pB = mapMainPt(lastIdx + 1, sBench[lastIdx + 1]);
+        c.lineTo(lerp(pA.x, pB.x, frac), lerp(pA.y, pB.y, frac));
+      }
+      c.stroke();
+      c.setLineDash([]);
+
+      // OHLC Candlestick Bars on Primary Points
+      for (let i = 1; i <= lastIdx; i++) {
+        const p = mapMainPt(i, sPrimary[i]);
+        const hB = 18 + ((i * 19) % 24);
+        c.fillStyle = sPrimary[i] >= sPrimary[i - 1] ? 'rgba(15, 118, 110, 0.28)' : 'rgba(220, 38, 38, 0.26)';
+        c.fillRect(p.x - 5, p.y - hB * 0.45, 10, hB);
+      }
+
+      const endPt = lastIdx < N - 1
+        ? {
+            x: lerp(mapMainPt(lastIdx, sPrimary[lastIdx]).x, mapMainPt(lastIdx + 1, sPrimary[lastIdx + 1]).x, frac),
+            y: lerp(mapMainPt(lastIdx, sPrimary[lastIdx]).y, mapMainPt(lastIdx + 1, sPrimary[lastIdx + 1]).y, frac),
+          }
+        : mapMainPt(N - 1, sPrimary[N - 1]);
+
+      c.beginPath();
+      const p0 = mapMainPt(0, sPrimary[0]);
+      c.moveTo(p0.x, chY + chH);
+      c.lineTo(p0.x, p0.y);
+      for (let i = 1; i <= lastIdx; i++) {
+        const p = mapMainPt(i, sPrimary[i]);
+        c.lineTo(p.x, p.y);
+      }
+      c.lineTo(endPt.x, endPt.y);
+      c.lineTo(endPt.x, chY + chH);
+      c.closePath();
+      const ag = c.createLinearGradient(0, chY, 0, chY + chH);
+      ag.addColorStop(0, 'rgba(15, 118, 110, 0.26)');
+      ag.addColorStop(1, 'rgba(15, 118, 110, 0.02)');
+      c.fillStyle = ag;
+      c.fill();
+
+      c.beginPath();
+      c.moveTo(p0.x, p0.y);
+      for (let i = 1; i <= lastIdx; i++) {
+        const p = mapMainPt(i, sPrimary[i]);
+        c.lineTo(p.x, p.y);
+      }
+      c.lineTo(endPt.x, endPt.y);
+      c.strokeStyle = '#0f766e';
+      c.lineWidth = 4.2;
+      c.lineJoin = 'round';
+      c.stroke();
+
+      c.fillStyle = '#0f766e';
+      c.beginPath(); c.arc(endPt.x, endPt.y, 6.5, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = '#f2ebdc'; c.lineWidth = 2.2; c.stroke();
+    }
+    c.restore();
+  }
+
+  function drawBroadsheetContent(t) {
+    // 1. Live Broadsheet Double Rule Masthead & Headline (y = 74 .. 270)
+    ctx.strokeStyle = '#18181b';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath(); ctx.moveTo(MX, 78); ctx.lineTo(W - MX, 78); ctx.stroke();
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(MX, 108); ctx.lineTo(W - MX, 108); ctx.stroke();
+
+    ctx.fillStyle = '#18181b';
+    ctx.font = `700 13px ${K.FONT_MONO}`;
+    ctx.textAlign = 'left';
+    ctx.fillText(C.paperHead, MX, 98);
+    ctx.fillStyle = '#0f766e';
+    ctx.textAlign = 'right';
+    ctx.fillText(C.paperVol, W - MX, 98);
+
+    const hIn = win(t, 0.15, 0.55, E.outExpo);
+    if (hIn > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = hIn;
+      ctx.font = `900 66px ${K.FONT_SANS}`;
+      ctx.textAlign = 'left';
+
+      // Highlighter swipe under "自己说话" aligned accurately via measureText
+      const hl = win(t, 0.85, 0.60, E.outQuart);
+      if (hl > 0.01) {
+        const wLead = ctx.measureText(C.title.slice(0, -4)).width;
+        const wHi = ctx.measureText(C.title.slice(-4)).width;
+        ctx.save();
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(MX + wLead - 4, 146, (wHi + 10) * hl, 58);
+        ctx.restore();
+      }
+
+      ctx.fillStyle = '#18181b';
+      ctx.fillText(C.title, MX, 198);
+
+      ctx.fillStyle = 'rgba(24, 24, 27, 0.70)';
+      ctx.font = `400 22px ${K.FONT_SANS}`;
+      K.drawTrackingText(ctx, C.sub, MX, 246, 1.3, 'left');
+      ctx.restore();
+    }
+
+    // Editorial Structural Grid Lines separating all 4 Chart Modules
+    ctx.strokeStyle = 'rgba(24, 24, 27, 0.24)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(MX, COL_TOP); ctx.lineTo(W - MX, COL_TOP); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(MX, COL_MID); ctx.lineTo(W - MX, COL_MID); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(SPLIT_X, COL_TOP); ctx.lineTo(SPLIT_X, COL_BOT); ctx.stroke();
+
+    // MODULE 1 (Upper-Left): Candlestick + Area Curve + Volume Histogram + REAL Optical Magnifying Loupe!
+    drawModule1MainChart(ctx, t, false);
+    const loupeAlpha = win(t, 2.75, 0.45, E.outCubic);
+    if (loupeAlpha > 0.02) {
+      const scanU = win(t, 2.85, 2.25, E.inOutCubic);
+      const tgt = mapMainPt(lerp(11, N - 1, scanU), lerp(168, 362, scanU));
+      const lx = tgt.x - 18;
+      const ly = tgt.y - 6;
+      const lr = 76;
+
+      ctx.save();
+      ctx.globalAlpha = loupeAlpha;
+      // Drop shadow under lens frame
+      ctx.shadowColor = 'rgba(24, 24, 27, 0.30)';
+      ctx.shadowBlur = 18;
+      ctx.shadowOffsetY = 8;
+      ctx.beginPath(); ctx.arc(lx, ly, lr, 0, Math.PI * 2);
+      ctx.fillStyle = '#f2ebdc'; ctx.fill();
+      ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+
+      // Genuine Clipped 1.75x Vector Magnifier Inside Glass Lens!
+      ctx.save();
+      ctx.beginPath(); ctx.arc(lx, ly, lr - 3, 0, Math.PI * 2); ctx.clip();
+      ctx.fillStyle = '#f6f0e4';
+      ctx.fillRect(lx - lr, ly - lr, lr * 2, lr * 2);
+      ctx.translate(lx, ly);
+      ctx.scale(1.75, 1.75);
+      ctx.translate(-tgt.x, -tgt.y);
+      drawModule1MainChart(ctx, t, true);
+      ctx.restore();
+
+      // Specular glass highlight + bronze loupe bezel & handle
+      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+      ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(lx, ly, lr - 8, -2.5, -1.3); ctx.stroke();
+
+      ctx.strokeStyle = '#18181b';
+      ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.arc(lx, ly, lr, 0, Math.PI * 2); ctx.stroke();
+
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 9;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(lx + lr * 0.72, ly + lr * 0.72);
+      ctx.lineTo(lx + lr * 0.72 + 34, ly + lr * 0.72 + 34);
+      ctx.stroke();
+
+      // Callout Pill snapping neatly inside Module 01 beside Q4 Peak
+      const tagIn = win(t, 4.75, 0.45, E.outBack);
+      if (tagIn > 0.02) {
+        ctx.save();
+        ctx.globalAlpha = tagIn;
+        ctx.fillStyle = '#dc2626';
+        ctx.fill(K.roundRectPath(lx - 260, ly - 58, 178, 30, 6));
+        ctx.fillStyle = '#fef2f2';
+        ctx.font = `700 13px ${K.FONT_SANS}`;
+        ctx.textAlign = 'center';
+        ctx.fillText('拐点放量突破 +318.4%', lx - 171, ly - 38);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    // MODULE 2 (Lower-Left): 8-Quarter Grouped Column Comparison (传统模式 vs 智能增长)
+    {
+      const mx = MX + 24;
+      const my = COL_MID + 32;
+      const mw = SPLIT_X - MX - 64;
+      const mh = COL_BOT - COL_MID - 86;
+
+      ctx.fillStyle = '#18181b';
+      ctx.font = `700 13px ${K.FONT_MONO}`;
+      ctx.textAlign = 'left';
+      ctx.fillText('02 / EFFICIENCY BENCHMARK  ·  传统模式 vs 智能增长', mx, my);
+
+      const qPairs = [
+        [28, 42], [30, 52], [29, 64], [32, 76], [31, 88], [34, 102], [33, 118], [35, 136],
+      ];
+      const baseLineY = my + mh + 26;
+      const colSlot = mw / qPairs.length;
+
+      qPairs.forEach(([vA, vB], idx) => {
+        const bp = win(t, 1.35 + idx * 0.14, 0.75, E.outQuart);
+        const cx = mx + idx * colSlot + colSlot * 0.5;
+        const hA = (vA / 145) * (mh - 26) * bp;
+        const hB = (vB / 145) * (mh - 26) * bp;
+
+        ctx.fillStyle = '#a8a29e';
+        cRect(ctx, cx - 20, baseLineY - hA, 16, hA);
+        ctx.fillStyle = '#0f766e';
+        cRect(ctx, cx + 2, baseLineY - hB, 16, hB);
+
+        ctx.fillStyle = 'rgba(24, 24, 27, 0.55)';
+        ctx.font = `600 11px ${K.FONT_MONO}`;
+        ctx.textAlign = 'center';
+        ctx.fillText(`Q${(idx % 4) + 1}`, cx, baseLineY + 18);
+      });
+
+      const arrP = win(t, 3.1, 0.65, E.outCubic);
+      if (arrP > 0.02) {
+        ctx.save();
+        ctx.globalAlpha = arrP;
+        ctx.fillStyle = '#d97706';
+        ctx.font = `800 18px ${K.FONT_SANS}`;
+        ctx.textAlign = 'right';
+        ctx.fillText('效率 3.2x 跃升 ↑', mx + mw, my + 24);
+        ctx.restore();
+      }
+    }
+
+    // MODULE 3 (Upper-Right): Exploding Radial Donut Mix & +318.4% Hero Readout
+    {
+      const rx = SPLIT_X + 36;
+      const ry = COL_TOP + 28;
+      const rw = W - MX - rx;
+      ctx.fillStyle = '#18181b';
+      ctx.font = `700 13px ${K.FONT_MONO}`;
+      ctx.textAlign = 'left';
+      ctx.fillText('03 / GROWTH MIX BREAKDOWN', rx, ry);
+
+      const dcx = rx + 115;
+      const dcy = COL_TOP + 186;
+      const dR = 88;
+      const segs = [
+        { pct: 0.44, col: '#0f766e', lbl: 'AI 算力 44%' },
+        { pct: 0.28, col: '#d97706', lbl: '云集群 28%' },
+        { pct: 0.18, col: '#18181b', lbl: '光互联 18%' },
+        { pct: 0.10, col: '#78716c', lbl: '终端 10%' },
+      ];
+      const swP = win(t, 0.65, 1.85, E.outQuart);
+      const popP = win(t, 2.25, 0.65, E.outBack);
+      let ang = -Math.PI * 0.5;
+      segs.forEach((sg, idx) => {
+        const sweep = Math.PI * 2 * sg.pct * swP;
+        const midA = ang + sweep * 0.5;
+        const pop = (idx === 0 ? 10 : 3) * popP;
+        ctx.save();
+        ctx.translate(Math.cos(midA) * pop, Math.sin(midA) * pop);
+        ctx.beginPath();
+        ctx.moveTo(dcx, dcy);
+        ctx.arc(dcx, dcy, dR, ang, ang + sweep);
+        ctx.closePath();
+        ctx.fillStyle = sg.col;
+        ctx.fill();
+        ctx.strokeStyle = '#efe8da';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.restore();
+        ang += sweep;
+      });
+      // Clean donut cutout + dynamic percentage inside / beside
+      ctx.fillStyle = '#efe8da';
+      ctx.beginPath(); ctx.arc(dcx, dcy, 44, 0, Math.PI * 2); ctx.fill();
+
+      const heroPct = lerp(12.0, 318.4, win(t, 0.45, 3.8, E.outExpo)).toFixed(1);
+      ctx.fillStyle = '#0f766e';
+      ctx.font = `900 42px ${K.FONT_DISPLAY}`;
+      ctx.textAlign = 'left';
+      ctx.fillText(`+${heroPct}%`, dcx + 124, COL_TOP + 120);
+
+      segs.forEach((sg, idx) => {
+        const ly = COL_TOP + 158 + idx * 38;
+        ctx.fillStyle = sg.col;
+        ctx.fillRect(dcx + 128, ly - 10, 12, 12);
+        ctx.fillStyle = '#18181b';
+        ctx.font = `600 15px ${K.FONT_SANS}`;
+        ctx.fillText(sg.lbl, dcx + 150, ly + 1);
+      });
+    }
+
+    // MODULE 4 (Lower-Right): Live 4-Track Animated Bar-Chart Race (AI 算力引擎 overtakes to #01!)
+    {
+      const rx = SPLIT_X + 36;
+      const ry = COL_MID + 32;
+      const rw = W - MX - rx;
+
+      ctx.fillStyle = '#18181b';
+      ctx.font = `700 13px ${K.FONT_MONO}`;
+      ctx.textAlign = 'left';
+      ctx.fillText('04 / 核心赛道份额竞速 (LIVE RANKING)', rx, ry);
+
+      const raceP = win(t, 2.35, 3.1, E.inOutCubic);
+      const enterBars = win(t, 0.85, 1.1, E.outCubic);
+      const tracks = [
+        { name: 'AI 算力引擎', val: lerp(0.34, 0.94, raceP) * enterBars, col: '#0f766e' },
+        { name: '高速光模块', val: lerp(0.76, 0.80, raceP) * enterBars, col: '#d97706' },
+        { name: '云架构集群', val: lerp(0.68, 0.66, raceP) * enterBars, col: '#18181b' },
+        { name: '智能边缘端', val: lerp(0.56, 0.50, raceP) * enterBars, col: '#78716c' },
+      ];
+      const ranked = [...tracks].sort((a, b) => b.val - a.val);
+
+      ranked.forEach((item, rankIdx) => {
+        const by = ry + 48 + rankIdx * 66;
+        ctx.fillStyle = rankIdx === 0 ? '#0f766e' : '#78716c';
+        ctx.font = `800 13px ${K.FONT_MONO}`;
+        ctx.textAlign = 'left';
+        ctx.fillText(`0${rankIdx + 1}`, rx, by);
+
+        ctx.fillStyle = '#18181b';
+        ctx.font = `700 15px ${K.FONT_SANS}`;
+        ctx.fillText(item.name, rx + 34, by);
+
+        ctx.textAlign = 'right';
+        ctx.font = `700 14px ${K.FONT_MONO}`;
+        ctx.fillText(`${Math.round(item.val * 100)} pt`, rx + rw, by);
+
+        ctx.fillStyle = 'rgba(24, 24, 27, 0.10)';
+        ctx.fillRect(rx + 34, by + 12, rw - 34, 15);
+        ctx.fillStyle = item.col;
+        ctx.fillRect(rx + 34, by + 12, Math.max(4, (rw - 34) * item.val), 15);
+      });
+    }
+
+    // Crimson Verification Rubber Stamp snapping onto right broadsheet corner at t = 4.95s!
+    const stampIn = win(t, 4.95, 0.32, E.outCubic);
+    if (stampIn > 0.02) {
+      ctx.save();
+      ctx.globalAlpha = stampIn * 0.88;
+      ctx.translate(W - MX - 115, COL_TOP + 46);
+      ctx.rotate(-0.07);
+      const sc = lerp(1.5, 1.0, stampIn);
+      ctx.scale(sc, sc);
+      ctx.strokeStyle = '#dc2626';
+      ctx.lineWidth = 2.6;
+      ctx.strokeRect(-98, -16, 196, 32);
+      ctx.fillStyle = '#dc2626';
+      ctx.font = `800 12px ${K.FONT_MONO}`;
+      ctx.textAlign = 'center';
+      ctx.fillText('SAMPLE // Q4 VISUAL', 0, 5);
+      ctx.restore();
+    }
+  }
+
+  function cRect(c, x, y, w, h) {
+    if (h > 0.5) c.fillRect(x, y, w, h);
+  }
+
+  function drawTickerBar(yPos, dir, t) {
+    ctx.save();
+    ctx.fillStyle = '#18181b';
+    ctx.fillRect(0, yPos, W, 32);
+    const items = [
+      '▲ 算力基础设施 +142.6%', '·',
+      '▲ 高速光模块 +215.0%', '·',
+      '▲ 企业级云服务 +88.4%', '·',
+      '▲ 智能终端算力 +126.8%', '·',
+      '▲ 算法引擎指数 +318.4%', '·',
+    ];
+    ctx.font = `600 13px ${K.FONT_SANS}`;
+    ctx.textAlign = 'left';
+    const textLine = items.join('    ') + '    ';
+    const wLine = ctx.measureText(textLine).width;
+    const shift = ((t * 72 * dir) % wLine + wLine) % wLine;
+    for (let x = -shift; x < W + wLine; x += wLine) {
+      ctx.fillStyle = '#fde047';
+      ctx.fillText(textLine, x, yPos + 21);
+    }
+    ctx.restore();
+  }
+
+  Cine.scene({
+    title: '14 · 多维财经报刊数据画报',
+    duration: 10,
+    fps: 30,
+    fonts: [`900 66px ${K.FONT_SANS}`, `900 42px ${K.FONT_DISPLAY}`, `700 13px ${K.FONT_MONO}`],
+    cues: [
+      { t: 0.35, sfx: 'ticker_roll', gain: 0.62, pan: -0.25 },
+      { t: 0.85, sfx: 'marker_highlight', gain: 0.78, pan: -0.15 },
+      { t: 2.35, sfx: 'whoosh_up', gain: 0.72, pan: 0 },
+      { t: 3.10, sfx: 'ticker_roll', gain: 0.65, pan: 0.2 },
+      { t: 5.40, sfx: 'chop_stamp', gain: 0.82, pan: 0.3 },
+    ],
+    render(t) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      // Textured Cream Editorial Base
+      ctx.drawImage(paperCanvas, 0, 0, W, H);
+
+      // Virtual 3-Act Documentary Camera:
+      // 0..2.2s macro tilt onto Headline + Donut/Candlestick opening -> 1.85..4.1s pull back to full 4-module spread!
+      const pull = win(t, 1.75, 2.20, E.inOutQuart);
+      const sc = lerp(1.26, 1.0, pull) + win(t, 5.5, 4.5, E.inOutSine) * 0.025;
+      const rot = lerp(-0.016, 0.0, pull);
+      const cx = lerp(690, W * 0.5, pull);
+      const cy = lerp(295, H * 0.5, pull);
+
+      ctx.save();
+      ctx.translate(W * 0.5, H * 0.5);
+      ctx.rotate(rot);
+      ctx.scale(sc, sc);
+      ctx.translate(-cx, -cy);
+      drawBroadsheetContent(t);
+      ctx.restore();
+
+      // Continuous Newsprint Ticker Strips framing top & bottom safely above camera pans
+      drawTickerBar(0, 1, t);
+      drawTickerBar(H - 32, -1, t);
+
+      K.drawCornerSignature(ctx, C.brand, t, 0.26);
+    },
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,583 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>21 · 包豪斯原色卡点 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, inv, win, E, spring } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    b4Title: '视觉锚点', b4Sub: '开屏一秒抓住注意力',
+    b3Title: '节奏递进', b3Sub: '鼓点与画面严丝合缝',
+    b2Title: '色彩反差', b2Sub: '原色碰撞拒绝审美疲劳',
+    b1Kicker: 'CORE POINT 01',
+    b1Title: '黄金破题法则',
+    b1Sub: '结构清晰 · 重点一眼入魂！',
+    title: '先锋构成志',
+    sub: '红黄蓝原色几何 · 四重卡点转场',
+    brand: '',
+  });
+
+  const stage = Cine.makeStage('#fbf6e8');
+  const { ctx } = Cine.canvas2d(stage, 1);
+
+  const RED = '#e62429';
+  const BLU = '#0052cc';
+  const YEL = '#ffd400';
+  const PAPER = '#fbf6e8';
+  const INK = '#111216';
+
+  const T3 = 0.68;
+  const T2 = 1.36;
+  const T1 = 2.04;
+  const THERO = 3.24;
+  const T_LAND = 3.96;
+
+  let CONFETTI = [];
+  let BUF_A = null;
+
+  function drawHalftoneDisc(c, cx, cy, r, dotCol, step = 20) {
+    c.save();
+    c.beginPath();
+    c.arc(cx, cy, r, 0, Math.PI * 2);
+    c.clip();
+    c.fillStyle = dotCol;
+    for (let y = cy - r; y <= cy + r; y += step) {
+      for (let x = cx - r; x <= cx + r; x += step) {
+        c.beginPath();
+        c.arc(x + ((Math.round(y / step) % 2) * step * 0.5), y, step * 0.24, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+    c.restore();
+  }
+
+  function drawInkedText(c, text, x, y, size, fillHex, strokeW = 12, shadowOff = 12) {
+    c.save();
+    c.font = `900 ${size}px ${K.FONT_SANS}`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.lineJoin = 'round';
+    c.fillStyle = INK;
+    c.fillText(text, x + shadowOff, y + shadowOff);
+    c.lineWidth = strokeW * 1.25;
+    c.strokeStyle = INK;
+    c.strokeText(text, x + shadowOff, y + shadowOff);
+
+    c.lineWidth = strokeW;
+    c.strokeStyle = INK;
+    c.strokeText(text, x, y);
+    c.fillStyle = fillHex;
+    c.fillText(text, x, y);
+    c.restore();
+  }
+
+  function drawInkedPill(c, text, cx, cy, size, bgHex, fgHex, rot = 0) {
+    c.save();
+    c.translate(cx, cy);
+    c.rotate(rot);
+    c.font = `900 ${size}px ${K.FONT_SANS}`;
+    const bw = c.measureText(text).width + 84;
+    const bh = size * 1.85 + 16;
+    c.fillStyle = INK;
+    c.fill(K.roundRectPath(-bw / 2 + 9, -bh / 2 + 9, bw, bh, 16));
+    c.fillStyle = bgHex;
+    c.fill(K.roundRectPath(-bw / 2, -bh / 2, bw, bh, 16));
+    c.strokeStyle = INK;
+    c.lineWidth = 5;
+    c.stroke(K.roundRectPath(-bw / 2, -bh / 2, bw, bh, 16));
+    c.fillStyle = fgHex;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(text, 0, 3);
+    c.restore();
+  }
+
+  function drawCrown(c, cx, cy, scale = 1) {
+    c.save();
+    c.translate(cx, cy);
+    c.scale(scale, scale);
+
+    const path = (ox, oy) => {
+      c.beginPath();
+      c.moveTo(-105 + ox, 54 + oy);
+      c.lineTo(-125 + ox, -46 + oy);
+      c.lineTo(-52 + ox, 6 + oy);
+      c.lineTo(0 + ox, -72 + oy);
+      c.lineTo(52 + ox, 6 + oy);
+      c.lineTo(125 + ox, -46 + oy);
+      c.lineTo(105 + ox, 54 + oy);
+      c.closePath();
+    };
+
+    path(8, 8);
+    c.fillStyle = INK;
+    c.fill();
+
+    path(0, 0);
+    c.fillStyle = RED;
+    c.fill();
+    c.lineWidth = 7;
+    c.strokeStyle = INK;
+    c.lineJoin = 'round';
+    c.stroke();
+
+    // Crown jewels
+    [[-125, -46, YEL], [0, -72, '#ffffff'], [125, -46, BLU]].forEach(([jx, jy, col]) => {
+      c.fillStyle = col;
+      c.beginPath(); c.arc(jx, jy, 15, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = INK; c.lineWidth = 5; c.stroke();
+    });
+    c.restore();
+  }
+
+  function renderBeat04(c, t) {
+    c.fillStyle = PAPER;
+    c.fillRect(0, 0, W, H);
+
+    // Bauhaus geometric poster blocks
+    c.fillStyle = YEL;
+    c.fillRect(0, 0, 620, H);
+    c.fillStyle = INK;
+    c.fillRect(616, 0, 8, H);
+
+    // Signal Red constructivist circle on left
+    c.fillStyle = INK;
+    c.beginPath(); c.arc(380 + 12, 540 + 12, 270, 0, Math.PI * 2); c.fill();
+    c.fillStyle = RED;
+    c.beginPath(); c.arc(380, 540, 270, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = INK; c.lineWidth = 8; c.stroke();
+
+    drawHalftoneDisc(c, 1560, 250, 210, 'rgba(0, 82, 204, 0.25)', 22);
+
+    // Cobalt diagonal constructivist bar
+    c.save();
+    c.translate(1520, 820);
+    c.rotate(-0.32);
+    c.fillStyle = BLU;
+    c.fillRect(-360, -54, 720, 108);
+    c.strokeStyle = INK; c.lineWidth = 7; c.strokeRect(-360, -54, 720, 108);
+    c.restore();
+
+    const p = spring(t + 0.04, { k: 320, c: 15 });
+    c.save();
+    c.translate(380, 545);
+    c.scale(clamp(p, 0.1, 1.2), clamp(p, 0.1, 1.2));
+    drawInkedText(c, '04', 0, 0, 250, '#ffffff', 14, 14);
+    c.restore();
+
+    c.save();
+    c.translate(1240, 440);
+    c.scale(clamp(p, 0.1, 1.15), clamp(p, 0.1, 1.15));
+    drawInkedText(c, C.b4Title, 0, 0, 132, INK, 0, 0);
+    // Double underline
+    c.fillStyle = RED;
+    c.fillRect(-280, 84, 560, 18);
+    c.strokeStyle = INK; c.lineWidth = 4; c.strokeRect(-280, 84, 560, 18);
+    c.restore();
+
+    drawInkedPill(c, C.b4Sub, 1240, 650, 42, BLU, '#ffffff', -0.02);
+
+    c.strokeStyle = INK; c.lineWidth = 10;
+    c.strokeRect(24, 24, W - 48, H - 48);
+  }
+
+  function renderBeat03(c, t) {
+    c.fillStyle = BLU;
+    c.fillRect(0, 0, W, H);
+
+    drawHalftoneDisc(c, 340, 260, 320, 'rgba(255, 212, 0, 0.28)', 22);
+
+    // Giant Sun-Yellow Constructivist Triangle on right
+    c.save();
+    c.translate(1420, 540);
+    c.rotate(Math.sin(t * 2.5) * 0.05);
+    const tri = (ox, oy) => {
+      c.beginPath();
+      c.moveTo(ox, -330 + oy);
+      c.lineTo(310 + ox, 260 + oy);
+      c.lineTo(-310 + ox, 260 + oy);
+      c.closePath();
+    };
+    tri(14, 14); c.fillStyle = INK; c.fill();
+    tri(0, 0); c.fillStyle = YEL; c.fill();
+    c.lineWidth = 8; c.strokeStyle = INK; c.stroke();
+    c.restore();
+
+    const p = spring(t - T3, { k: 340, c: 15 });
+    c.save();
+    c.translate(1420, 595);
+    c.scale(clamp(p, 0.1, 1.2), clamp(p, 0.1, 1.2));
+    drawInkedText(c, '03', 0, 0, 240, RED, 14, 12);
+    c.restore();
+
+    c.save();
+    c.translate(620, 445);
+    c.scale(clamp(p, 0.1, 1.15), clamp(p, 0.1, 1.15));
+    drawInkedText(c, C.b3Title, 0, 0, 136, '#ffffff', 13, 12);
+    c.restore();
+
+    drawInkedPill(c, C.b3Sub, 620, 648, 42, PAPER, INK, 0.02);
+
+    c.strokeStyle = INK; c.lineWidth = 10;
+    c.strokeRect(24, 24, W - 48, H - 48);
+  }
+
+  function renderBeat02(c, t) {
+    c.fillStyle = RED;
+    c.fillRect(0, 0, W, H);
+
+    // Bold Cream diagonal wedge on left
+    c.fillStyle = PAPER;
+    c.beginPath();
+    c.moveTo(0, 0); c.lineTo(820, 0); c.lineTo(620, H); c.lineTo(0, H);
+    c.closePath();
+    c.fill();
+    c.strokeStyle = INK; c.lineWidth = 8; c.stroke();
+
+    drawHalftoneDisc(c, 1580, 820, 340, 'rgba(17, 18, 22, 0.22)', 22);
+
+    // Cobalt square rotated diamond behind 02
+    c.save();
+    c.translate(390, 540);
+    c.rotate(Math.PI * 0.25);
+    c.fillStyle = INK; c.fillRect(-210 + 12, -210 + 12, 420, 420);
+    c.fillStyle = BLU; c.fillRect(-210, -210, 420, 420);
+    c.strokeStyle = INK; c.lineWidth = 8; c.strokeRect(-210, -210, 420, 420);
+    c.restore();
+
+    const p = spring(t - T2, { k: 340, c: 15 });
+    c.save();
+    c.translate(390, 545);
+    c.scale(clamp(p, 0.1, 1.2), clamp(p, 0.1, 1.2));
+    drawInkedText(c, '02', 0, 0, 240, YEL, 14, 12);
+    c.restore();
+
+    c.save();
+    c.translate(1310, 445);
+    c.scale(clamp(p, 0.1, 1.15), clamp(p, 0.1, 1.15));
+    drawInkedText(c, C.b2Title, 0, 0, 136, '#ffffff', 13, 12);
+    c.restore();
+
+    drawInkedPill(c, C.b2Sub, 1310, 648, 42, YEL, INK, -0.025);
+
+    c.strokeStyle = INK; c.lineWidth = 10;
+    c.strokeRect(24, 24, W - 48, H - 48);
+  }
+
+  function renderBeat01(c, t) {
+    // Full-Bleed Sun-Yellow 16-Ray Rotating Sunburst Climax!
+    c.fillStyle = YEL;
+    c.fillRect(0, 0, W, H);
+
+    c.save();
+    c.translate(960, 520);
+    c.rotate((t - T1) * 0.28);
+    for (let i = 0; i < 16; i++) {
+      if (i % 2 === 1) continue;
+      const a0 = (i / 16) * Math.PI * 2;
+      const a1 = ((i + 1) / 16) * Math.PI * 2;
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.lineTo(Math.cos(a0) * 1500, Math.sin(a0) * 1500);
+      c.lineTo(Math.cos(a1) * 1500, Math.sin(a1) * 1500);
+      c.closePath();
+      c.fillStyle = '#ffea54';
+      c.fill();
+      c.strokeStyle = 'rgba(17,18,22,0.14)';
+      c.lineWidth = 2;
+      c.stroke();
+    }
+    c.restore();
+
+    // Primary-color geometric confetti burst
+    const dt = Math.max(0, t - T1);
+    for (const cf of CONFETTI) {
+      const dist = 160 + E.outQuart(clamp(dt / 0.85)) * cf.dist;
+      const x = 960 + Math.cos(cf.ang) * dist;
+      const y = 520 + Math.sin(cf.ang) * dist * 0.68;
+      c.save();
+      c.translate(x, y);
+      c.rotate(cf.rot + dt * cf.spin);
+      c.fillStyle = cf.col;
+      c.strokeStyle = INK;
+      c.lineWidth = 4;
+      if (cf.kind === 0) {
+        c.fillRect(-cf.r, -cf.r, cf.r * 2, cf.r * 2);
+        c.strokeRect(-cf.r, -cf.r, cf.r * 2, cf.r * 2);
+      } else {
+        c.beginPath(); c.arc(0, 0, cf.r, 0, Math.PI * 2); c.fill(); c.stroke();
+      }
+      c.restore();
+    }
+
+    const p = spring(t - T1, { k: 340, c: 14 });
+    c.save();
+    c.translate(470, 540);
+    c.scale(clamp(p, 0.1, 1.22), clamp(p, 0.1, 1.22));
+    // Cobalt badge circle + Crown + #01
+    c.fillStyle = INK; c.beginPath(); c.arc(12, 12, 235, 0, Math.PI * 2); c.fill();
+    c.fillStyle = BLU; c.beginPath(); c.arc(0, 0, 235, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = INK; c.lineWidth = 9; c.stroke();
+    drawCrown(c, 0, -255, 0.92);
+    drawInkedText(c, '01', 0, 12, 236, '#ffffff', 14, 12);
+    c.restore();
+
+    drawInkedPill(c, C.b1Kicker, 1280, 315, 34, RED, '#ffffff', -0.04);
+
+    c.save();
+    c.translate(1280, 495);
+    c.scale(clamp(p, 0.1, 1.15), clamp(p, 0.1, 1.15));
+    drawInkedText(c, C.b1Title, 0, 0, 134, '#ffffff', 14, 12);
+    c.restore();
+
+    drawInkedPill(c, C.b1Sub, 1280, 695, 42, PAPER, INK, 0.02);
+
+    c.strokeStyle = INK; c.lineWidth = 10;
+    c.strokeRect(24, 24, W - 48, H - 48);
+  }
+
+  function renderHeroPoster(c, t) {
+    c.fillStyle = PAPER;
+    c.fillRect(0, 0, W, H);
+
+    // Bold Bauhaus Primary-Color Framing Composition
+    c.fillStyle = RED;
+    c.fillRect(24, 24, 340, 220);
+    c.fillStyle = BLU;
+    c.fillRect(W - 364, H - 244, 340, 220);
+    c.fillStyle = YEL;
+    c.fillRect(24, H - 154, 520, 130);
+    c.fillStyle = YEL;
+    c.fillRect(W - 544, 24, 520, 130);
+
+    // Crisp black grid lines dividing the Bauhaus blocks
+    c.strokeStyle = INK;
+    c.lineWidth = 8;
+    c.strokeRect(24, 24, W - 48, H - 48);
+    c.strokeRect(24, 24, 340, 220);
+    c.strokeRect(W - 364, H - 244, 340, 220);
+    c.strokeRect(24, H - 154, 520, 130);
+    c.strokeRect(W - 544, 24, 520, 130);
+
+    drawHalftoneDisc(c, 960, 540, 460, 'rgba(255, 212, 0, 0.24)', 22);
+
+    // Bauhaus geometric emblem at (960, 290)
+    const dropK = clamp((t - 3.55) / (T_LAND - 3.55), 0, 1);
+    const by = dropK < 1 ? lerp(-110, 290, E.outBack(dropK)) : 290 + Math.sin((t - T_LAND) * 3.5) * 5;
+
+    c.fillStyle = BLU;
+    c.beginPath(); c.arc(960, 290, 108, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = INK; c.lineWidth = 7; c.stroke();
+
+    c.fillStyle = YEL;
+    c.beginPath();
+    c.moveTo(960, 290 - 78);
+    c.lineTo(960 + 68, 290 + 48);
+    c.lineTo(960 - 68, 290 + 48);
+    c.closePath();
+    c.fill();
+    c.stroke();
+
+    c.fillStyle = RED;
+    c.beginPath(); c.arc(960, by, 38, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = INK; c.lineWidth = 6; c.stroke();
+
+    const tp = spring(t - 3.52, { k: 240, c: 17 });
+    const sp = win(t, 3.72, 0.36, E.outCubic);
+
+    c.save();
+    c.translate(960, 535);
+    const sc = lerp(0.84, 1.0, clamp(tp, 0, 1.15));
+    c.scale(sc, sc);
+    const titleSz = K.fitTextSize(c, C.title, 1380, 148, 900, K.FONT_SANS, 64);
+    drawInkedText(c, C.title, 0, 0, titleSz, '#ffffff', 14, 12);
+    c.restore();
+
+    if (sp > 0.01) {
+      c.save();
+      c.globalAlpha = sp;
+      drawInkedPill(c, C.sub, 960, lerp(724, 700, sp), 38, YEL, INK, -0.015);
+      c.restore();
+    }
+  }
+
+  Cine.scene({
+    title: '21 · 包豪斯原色卡点',
+    duration: 6,
+    fps: 30,
+    fonts: [`900 250px ${K.FONT_SANS}`, `900 148px ${K.FONT_SANS}`, `900 42px ${K.FONT_SANS}`],
+    cues: [
+      { t: 0.04, sfx: 'swiss_slam', gain: 0.88, pan: -0.25 },
+      { t: 0.68, sfx: 'grid_zip', gain: 0.84, pan: 0.25 },
+      { t: 0.78, sfx: 'swiss_slam', gain: 0.86, pan: 0.20 },
+      { t: 1.36, sfx: 'whoosh_smash', gain: 0.88, pan: -0.20 },
+      { t: 2.04, sfx: 'comic_boom', gain: 0.95, pan: 0 },
+      { t: 3.24, sfx: 'grid_zip', gain: 0.82, pan: 0 },
+      { t: 3.96, sfx: 'orb_land', gain: 0.88, pan: 0 },
+    ],
+    setup() {
+      const rng = Cine.rng(2109);
+      const cols = [RED, BLU, '#ffffff', RED, BLU];
+      CONFETTI = Array.from({ length: 24 }, (_, i) => ({
+        ang: (i / 24) * Math.PI * 2 + (rng() - 0.5) * 0.2,
+        dist: 380 + rng() * 420,
+        r: 14 + rng() * 16,
+        rot: rng() * Math.PI,
+        spin: (rng() - 0.5) * 4,
+        col: cols[i % cols.length],
+        kind: i % 2,
+      }));
+      BUF_A = document.createElement('canvas');
+      BUF_A.width = W;
+      BUF_A.height = H;
+    },
+    render(t) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      // Act 1 -> Act 2: Venetian 5-Bar Wipe at T3 (0.68s)
+      if (t < T2) {
+        if (t < T3) {
+          renderBeat04(ctx, t);
+          return;
+        }
+        const u = E.outQuart(inv(T3, T3 + 0.28, t));
+        if (u >= 0.999) {
+          renderBeat03(ctx, t);
+          return;
+        }
+        renderBeat04(ctx, t);
+        const g = BUF_A.getContext('2d');
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        renderBeat03(g, t);
+
+        const bars = 5;
+        const bh = H / bars;
+        ctx.save();
+        ctx.beginPath();
+        for (let i = 0; i < bars; i++) {
+          const w = W * u;
+          const x = i % 2 === 0 ? 0 : W - w;
+          ctx.rect(x, i * bh, w, bh + 1);
+        }
+        ctx.clip();
+        ctx.drawImage(BUF_A, 0, 0);
+        ctx.restore();
+        return;
+      }
+
+      // Act 2 -> Act 3: 45-Degree Diagonal Razor Wipe at T2 (1.36s)
+      if (t < T1) {
+        const u = E.outQuart(inv(T2, T2 + 0.28, t));
+        if (u >= 0.999) {
+          renderBeat02(ctx, t);
+          return;
+        }
+        renderBeat03(ctx, t);
+        const g = BUF_A.getContext('2d');
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        renderBeat02(g, t);
+
+        const sx = lerp(-600, W + 600, u);
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(-600, 0);
+        ctx.lineTo(sx, 0);
+        ctx.lineTo(sx - 520, H);
+        ctx.lineTo(-600, H);
+        ctx.closePath();
+        ctx.clip();
+        ctx.drawImage(BUF_A, 0, 0);
+        ctx.restore();
+
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 10;
+        ctx.beginPath();
+        ctx.moveTo(sx, 0);
+        ctx.lineTo(sx - 520, H);
+        ctx.stroke();
+        return;
+      }
+
+      // Act 3 -> Act 4: Dual Vertical Split-Shutter Wipe at T1 (2.04s)
+      if (t < THERO) {
+        const u = E.outQuart(inv(T1, T1 + 0.28, t));
+        if (u >= 0.999) {
+          renderBeat01(ctx, t);
+          return;
+        }
+        renderBeat02(ctx, t);
+        const g = BUF_A.getContext('2d');
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        renderBeat01(g, t);
+
+        const hw = (W * 0.5) * u;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(W * 0.5 - hw, 0, hw * 2, H);
+        ctx.clip();
+        ctx.drawImage(BUF_A, 0, 0);
+        ctx.restore();
+
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 10;
+        ctx.strokeRect(W * 0.5 - hw, 0, hw * 2, H);
+        return;
+      }
+
+      // Act 4 -> Act 5: 4-Quadrant Constructivist Shutter Opening into Hero Poster (3.24 -> 3.68s)
+      const uH = E.inOutCubic(inv(THERO, THERO + 0.44, t));
+      if (uH < 0.999) {
+        renderHeroPoster(ctx, t);
+        const g = BUF_A.getContext('2d');
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        renderBeat01(g, t);
+
+        const ox = uH * (W * 0.55);
+        const oy = uH * (H * 0.55);
+        const quads = [
+          [0, 0, -ox, -oy],
+          [W * 0.5, 0, ox, -oy],
+          [0, H * 0.5, -ox, oy],
+          [W * 0.5, H * 0.5, ox, oy],
+        ];
+        for (const [qx, qy, dx, dy] of quads) {
+          ctx.save();
+          ctx.translate(dx, dy);
+          ctx.drawImage(BUF_A, qx, qy, W * 0.5, H * 0.5, qx, qy, W * 0.5, H * 0.5);
+          ctx.strokeStyle = INK;
+          cRectStroke(ctx, qx, qy, W * 0.5, H * 0.5);
+          ctx.restore();
+        }
+      } else {
+        renderHeroPoster(ctx, t);
+      }
+
+      if (!Cine.NOLABEL && C.brand) {
+        ctx.save();
+        ctx.globalAlpha = 0.55;
+        ctx.fillStyle = INK;
+        ctx.font = `700 13px ${K.FONT_MONO}`;
+        K.drawTrackingText(ctx, C.brand, W - 44, H - 38, 1.5, 'right');
+        ctx.restore();
+      }
+    },
+  });
+
+  function cRectStroke(c, x, y, w, h) {
+    c.lineWidth = 8;
+    c.strokeRect(x, y, w, h);
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <title>07 · 高速摄影液态铬金 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/gl.js"></script>
+  <script src="../../lib/rm.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, inv, smoothstep, win, E, spring } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    code: 'PHANTOM 1000FPS · 07',
+    title: '破界 · 重塑未来质感',
+    sub: '高速流体皇冠水花 · 实时二次光线追踪反射',
+    tag: 'HDR FLOAT16 RAYMARCHING',
+    brand: '',
+  });
+
+  Cine.shaderHandlesJitter = true;
+  const stage = Cine.makeStage('#050509');
+
+  const RM = CineRM.create(stage, {
+    zIndex: 0,
+    bloom: 0.92,
+    bloomThreshold: 0.85,
+    exposure: 1.18,
+    dof: 1.35,
+    focusDist: 4.5,
+    ca: 1.35,
+    vig: 0.34,
+    grain: 0.015,
+    uniforms: `
+uniform vec3 uRo;
+uniform vec3 uTa;
+uniform vec4 uDroplets[5]; // xyz = pos, w = radius (0=chrome, others=24K gold)
+uniform vec3 uSplash;      // x=crownRadius, y=crownHeight, z=rippleAmp
+uniform vec4 uCrownPts[9]; // xyz = splash bead pos, w = radius
+uniform float uCoreMorph;  // 0->1 morph into levitating chrome ring + 24K gold octahedron
+uniform float uIrid;       // subtle thin-film iridescence
+uniform vec2 uSweep;       // x=angle, y=intensity
+uniform float uFade;
+`,
+    scene: `
+// Evaluates liquid chrome + 24K gold sculpture. Returns vec2(dist, matId: 1=chrome, 2=24K gold)
+vec2 mapLiquid(vec3 p, bool detail) {
+  float bound = length(p - vec3(0.0, 0.75, 0.0)) - 2.6;
+  if (bound > 0.35) return vec2(bound, 1.0);
+
+  float dChrome = 1e4;
+  float dGold = 1e4;
+
+  // Main hero droplet (chrome)
+  vec4 d0 = uDroplets[0];
+  if (d0.w > 0.005) {
+    float wobble = detail ? sin(p.x * 7.0 + uTime * 3.5) * cos(p.z * 7.0 - uTime * 2.8) * 0.014 * (1.0 - uCoreMorph) : 0.0;
+    dChrome = sdSphere(p - d0.xyz, d0.w) + wobble;
+  }
+
+  // Crown splash wall + rim + 9 flying splash droplets during bullet-time
+  if (uSplash.y > 0.01) {
+    float r = length(p.xz);
+    float ang = atan(p.z, p.x);
+    float spires = 0.5 + 0.5 * cos(ang * 9.0 + 0.4);
+    float rimH = uSplash.y * (0.48 + 0.52 * pow(spires, 2.5));
+    float flare = smoothstep(0.0, max(rimH, 0.05), p.y) * 0.14;
+    float wall = max(abs(r - (uSplash.x + flare)) - 0.026, abs(p.y - rimH * 0.52) - rimH * 0.52) - 0.014;
+    float baseFillet = sdCylinder(p - vec3(0.0, 0.025, 0.0), 0.025, uSplash.x + 0.12) - 0.018;
+    dChrome = smin(dChrome, min(wall, baseFillet), 0.12);
+
+    if (detail) {
+      for (int i = 0; i < 9; i++) {
+        vec4 cp = uCrownPts[i];
+        if (cp.w > 0.002) {
+          dChrome = min(dChrome, sdSphere(p - cp.xyz, cp.w));
+        }
+      }
+    }
+  }
+
+  // Tighter floor shockwave liquid puddle so dark glossy floor contrasts cleanly
+  if (uSplash.z > 0.002) {
+    float r = length(p.xz);
+    float wave = sin(r * 18.0 - uTime * 11.0) * exp(-r * 2.1) * uSplash.z;
+    float puddle = max(p.y - (0.016 + wave), r - 0.92);
+    dChrome = smin(dChrome, puddle, 0.05);
+  }
+
+  // 4 Satellite 24K Gold droplets merging with viscous tendrils
+  for (int i = 1; i < 5; i++) {
+    vec4 dg = uDroplets[i];
+    if (dg.w > 0.005) {
+      float ds = sdSphere(p - dg.xyz, dg.w);
+      dGold = min(dGold, ds);
+    }
+  }
+
+  // Morphing into final hero sculpture: mirror chrome sculptural gimbal ring + 24K gold faceted core
+  if (uCoreMorph > 0.01) {
+    vec3 c = p - vec3(0.0, 1.02, 0.0);
+    vec3 r1 = rotY(uTime * 0.35) * rotX(0.42) * c;
+    vec3 r2 = rotY(-uTime * 0.48) * rotZ(0.85) * c;
+    float outerChrome = sdTorus(r1, vec2(0.84, 0.075));
+    float innerChrome = sdTorus(r2, vec2(0.62, 0.048));
+    float morphScale = smoothstep(0.0, 1.0, uCoreMorph);
+    float ringSculpt = smin(outerChrome, innerChrome, 0.08) + (1.0 - morphScale) * 1.2;
+    dChrome = smin(dChrome, ringSculpt, 0.16 * (1.0 - morphScale * 0.7));
+
+    vec3 octP = rotY(uTime * 0.65) * rotX(0.32) * c;
+    float goldCore = sdOctahedron(octP, 0.38 * morphScale) - 0.022;
+    float goldHalo = sdTorus(rotX(1.15) * octP, vec2(0.45 * morphScale, 0.014));
+    float finalGold = min(goldCore, goldHalo) + (1.0 - morphScale) * 1.2;
+    dGold = smin(dGold, finalGold, 0.14 * (1.0 - morphScale * 0.65));
+  }
+
+  // Smooth material blend boundary between chrome and molten 24K gold
+  float dMin = smin(dChrome, dGold, 0.08);
+  float matId = (dGold < dChrome) ? 2.0 : 1.0;
+  return vec2(dMin, matId);
+}
+
+vec2 marchLiquid(vec3 ro, vec3 rd, int steps, float maxD) {
+  float t = 0.0;
+  bool det = steps > 55;
+  for (int i = 0; i < 120; i++) {
+    if (i >= steps) break;
+    vec2 h = mapLiquid(ro + rd * t, det);
+    if (h.x < 0.0014) return vec2(t, h.y);
+    t += h.x * 0.9;
+    if (t > maxD) break;
+  }
+  return vec2(-1.0, 0.0);
+}
+
+vec3 calcNrm(vec3 p) {
+  const vec2 e = vec2(0.0018, -0.0018);
+  return normalize(
+    e.xyy * mapLiquid(p + e.xyy, true).x +
+    e.yyx * mapLiquid(p + e.yyx, true).x +
+    e.yxy * mapLiquid(p + e.yxy, true).x +
+    e.xxx * mapLiquid(p + e.xxx, true).x
+  );
+}
+
+// Studio softbox lighting WITH black negative-fill flags (key to realistic chrome/gold!)
+vec3 studioEnv(vec3 r) {
+  vec3 c = mix(vec3(0.012, 0.013, 0.022), vec3(0.032, 0.030, 0.052), smoothstep(-0.15, 0.7, r.y));
+  // Overhead warm-white main softbox
+  c += vec3(1.0, 0.96, 0.88) * 5.2 * rectSoftbox(r, normalize(vec3(-0.35, 0.82, 0.45)), vec3(0.0, 0.0, 1.0), vec2(0.42, 0.30), 0.08);
+  // Cool crisp rim strip on camera right
+  c += vec3(0.84, 0.92, 1.0) * 3.6 * rectSoftbox(r, normalize(vec3(0.76, 0.36, -0.54)), vec3(0.0, 1.0, 0.0), vec2(0.07, 0.58), 0.04);
+  // Subtle violet backlight wash
+  c += vec3(0.42, 0.28, 0.92) * 0.65 * smoothstep(0.35, 1.0, dot(r, normalize(vec3(0.0, 0.25, -1.0))));
+  // Sweeping vertical specular key strip
+  if (uSweep.y > 0.001) {
+    vec3 sd = normalize(vec3(sin(uSweep.x), 0.16, cos(uSweep.x)));
+    c += vec3(1.0, 0.97, 0.92) * uSweep.y * 2.4 * rectSoftbox(r, sd, vec3(0.0, 1.0, 0.0), vec2(0.04, 1.15), 0.04);
+  }
+  // Black negative-fill studio flags (creates razor-sharp dark-to-bright mirror contrast!)
+  c *= 1.0 - 0.84 * rectSoftbox(r, normalize(vec3(0.92, 0.12, 0.44)), vec3(0.0, 1.0, 0.0), vec2(0.38, 0.52), 0.18);
+  c *= 1.0 - 0.68 * rectSoftbox(r, normalize(vec3(-0.90, 0.08, 0.55)), vec3(0.0, 1.0, 0.0), vec2(0.28, 0.38), 0.18);
+  return c;
+}
+
+vec3 backdrop(vec3 rd) {
+  vec3 c = mix(vec3(0.004, 0.004, 0.008), vec3(0.011, 0.009, 0.022), smoothstep(-0.1, 0.55, rd.y));
+  float g = exp(-pow(length(rd.xz - normalize(-uRo.xz)) / 0.58, 2.0)) * smoothstep(-0.1, 0.35, rd.y);
+  return c + vec3(0.024, 0.014, 0.038) * g;
+}
+
+float floorShadow(vec3 p) {
+  vec3 L = normalize(vec3(-0.2, 1.0, 0.38));
+  float s = 1.0;
+  s *= clamp(mapLiquid(p + L * 0.07, false).x / 0.06, 0.0, 1.0);
+  s *= clamp(0.25 + 0.75 * mapLiquid(p + L * 0.30, false).x / 0.26, 0.0, 1.0);
+  s *= clamp(0.45 + 0.55 * mapLiquid(p + L * 0.78, false).x / 0.72, 0.0, 1.0);
+  return s;
+}
+
+vec3 floorBase(vec3 p) {
+  float r2 = dot(p.xz, p.xz);
+  float mottle = 0.82 + 0.18 * fbm(vec3(p.xz * 1.4, 0.0));
+  return (vec3(0.004, 0.004, 0.006) + vec3(0.026, 0.023, 0.032) * exp(-r2 * 0.36) + vec3(0.010, 0.006, 0.016) * exp(-r2 * 0.08)) * mottle;
+}
+
+vec3 floorInReflection(vec3 p, vec3 r) {
+  float tf = -p.y / min(r.y, -0.02);
+  vec3 fp = p + r * tf;
+  return floorBase(fp) * mix(0.32, 1.0, floorShadow(fp)) * 1.65 + vec3(0.06, 0.05, 0.08) * exp(-tf * 1.1);
+}
+
+vec3 shadeMetal(vec3 p, vec3 rd, vec3 n, float matId, bool bounce) {
+  vec3 r = reflect(rd, n);
+  float cosT = max(dot(n, -rd), 0.0);
+
+  // 1-bounce secondary reflection ray so droplets reflect each other & the floor
+  vec3 refl;
+  vec2 h2 = bounce ? marchLiquid(p + n * 0.012, r, 44, 8.0) : vec2(-1.0);
+  if (h2.x > 0.0) {
+    vec3 p2 = p + n * 0.012 + r * h2.x;
+    vec3 n2 = calcNrm(p2);
+    vec3 r2 = reflect(r, n2);
+    vec3 secTint = (h2.y > 1.5) ? vec3(1.0, 0.78, 0.34) : vec3(0.95, 0.94, 0.92);
+    refl = ((r2.y < 0.0) ? floorInReflection(p2, r2) : studioEnv(r2)) * secTint;
+  } else {
+    vec3 fl = (r.y < 0.06) ? floorInReflection(p, vec3(r.x, min(r.y, -0.02), r.z)) : vec3(0.0);
+    refl = mix(fl, studioEnv(r), smoothstep(-0.12, 0.06, r.y));
+  }
+
+  float ao = clamp(0.42 + 0.58 * mapLiquid(p + n * 0.14, false).x / 0.14, 0.0, 1.0);
+  if (matId > 1.5) {
+    // Rich 24K Molten Gold
+    vec3 F0 = vec3(1.0, 0.74, 0.24);
+    vec3 F = F0 + (1.0 - F0) * pow(1.0 - cosT, 5.0);
+    return refl * F * ao * 1.24;
+  }
+  // Mirror Chrome with subtle thin-film iridescence
+  float th = fbm(p * 1.6 + vec3(0.0, uTime * 0.12, 0.0)) * 1.1 + cosT * 0.6 + 0.18;
+  vec3 irid = mix(vec3(1.0), thinFilm(th) * 1.18, uIrid * (0.15 + 0.85 * pow(1.0 - cosT, 1.4)));
+  vec3 F0 = vec3(0.97, 0.96, 0.94) * irid;
+  vec3 F = F0 + (1.0 - F0) * pow(1.0 - cosT, 5.0);
+  return refl * F * ao;
+}
+
+vec4 renderScene(vec2 fc) {
+  vec2 uv = (2.0 * fc - uRes) / uRes.y;
+  vec3 ro = uRo;
+  vec3 rd = camMat(ro, uTa, 0.0) * normalize(vec3(uv, 2.7));
+
+  vec2 h = marchLiquid(ro, rd, 110, 16.0);
+  float tf = (rd.y < 0.0) ? -ro.y / rd.y : 1e9;
+
+  vec3 col;
+  float depth;
+  if (h.x > 0.0 && h.x < tf) {
+    vec3 p = ro + rd * h.x;
+    col = shadeMetal(p, rd, calcNrm(p), h.y, true);
+    depth = h.x;
+  } else if (tf < 1e8) {
+    vec3 p = ro + rd * tf;
+    depth = tf;
+    float sh = floorShadow(p);
+    vec3 c = floorBase(p) * mix(0.22, 1.0, sh);
+    vec3 rr = reflect(rd, vec3(0.0, 1.0, 0.0));
+    vec2 hr = marchLiquid(p + vec3(0.0, 0.002, 0.0), rr, 52, 8.0);
+    float fr = 0.06 + 0.94 * pow(1.0 - max(-rd.y, 0.0), 5.0);
+    if (hr.x > 0.0) {
+      vec3 q = p + rr * hr.x;
+      c += shadeMetal(q, rr, calcNrm(q), hr.y, false) * mix(0.32, 0.72, fr) * exp(-hr.x * 0.55);
+    } else {
+      c += studioEnv(rr) * 0.025;
+    }
+    col = mix(c, backdrop(rd), smoothstep(3.4, 9.5, length(p.xz)));
+  } else {
+    col = backdrop(rd);
+    depth = 40.0;
+  }
+
+  return vec4(col * uFade, depth);
+}
+`,
+  });
+
+  const { ctx } = Cine.canvas2d(stage, 2);
+
+  // Bullet-time speed ramp: normal 0->0.26s, slows to 0.18x during 0.26->1.85s for impact crown splash, ramps back to 1x
+  function simTime(t) {
+    if (t <= 0.26) return t;
+    if (t <= 0.46) {
+      const u = t - 0.26;
+      return 0.26 + u - 0.82 * u * u / (2 * 0.2);
+    }
+    if (t <= 1.85) return 0.378 + 0.18 * (t - 0.46);
+    if (t <= 2.45) {
+      const u = t - 1.85;
+      return 0.628 + 0.18 * u + 0.82 * u * u / (2 * 0.6);
+    }
+    return 0.982 + (t - 2.45);
+  }
+
+  const GRAV = 20.0;
+  const Y_START = 4.2;
+  const HIT_TIME = Math.sqrt((2 * (Y_START - 0.34)) / GRAV) - 0.22; // ~0.40s in simTime
+
+  const cues = [
+    { t: 0.34, sfx: 'impact_crown', gain: 0.78, pan: 0 },
+    { t: 0.62, sfx: 'liquid_coalesce', gain: 0.45, pan: -0.2 },
+    { t: 2.35, sfx: 'molten_flow', gain: 0.62, pan: 0.15 },
+    { t: 4.95, sfx: 'gyro_lock', gain: 0.68, pan: 0 },
+    { t: 7.75, sfx: 'monolith_hit', gain: 0.78, pan: 0 },
+  ];
+
+  function drawLuxuryTitle(t) {
+    const enter = win(t, 7.65, 0.85, E.outCubic);
+    if (enter <= 0.01) return;
+    const sp = spring(t - 7.72, { k: 130, c: 16 });
+    const xSlide = lerp(-44, 0, clamp(sp, 0, 1.04));
+
+    ctx.save();
+    ctx.globalAlpha = enter;
+    ctx.translate(108 + xSlide, 0);
+
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(0, 328, 44, 3);
+    ctx.font = `600 17px ${K.FONT_MONO}`;
+    K.drawTrackingText(ctx, C.code, 62, 335, 4, 'left');
+
+    const tSize = K.fitTextSize(ctx, C.title, 640, 78, 700, K.FONT_SERIF, 36);
+    ctx.font = `700 ${tSize}px ${K.FONT_SERIF}`;
+    ctx.textAlign = 'left';
+    const tg = ctx.createLinearGradient(0, 360, 580, 480);
+    tg.addColorStop(0, '#ffffff');
+    tg.addColorStop(0.55, '#fef3c7');
+    tg.addColorStop(1, '#f59e0b');
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.85)';
+    ctx.shadowBlur = 32;
+    ctx.fillStyle = tg;
+    ctx.fillText(C.title, 0, 450);
+    ctx.restore();
+
+    const ruleW = lerp(0, 500, win(t, 7.95, 0.75, E.outExpo));
+    const rg = ctx.createLinearGradient(0, 0, ruleW, 0);
+    rg.addColorStop(0, 'rgba(251, 191, 36, 0.92)');
+    rg.addColorStop(1, 'rgba(251, 191, 36, 0)');
+    ctx.fillStyle = rg;
+    ctx.fillRect(0, 494, ruleW, 1.8);
+
+    const subFade = win(t, 8.15, 0.65, E.outCubic);
+    if (subFade > 0) {
+      ctx.globalAlpha = enter * subFade;
+      const sSize = K.fitTextSize(ctx, C.sub, 660, 26, 400, K.FONT_SANS, 15);
+      ctx.font = `400 ${sSize}px ${K.FONT_SANS}`;
+      ctx.fillStyle = 'rgba(241, 245, 249, 0.88)';
+      K.drawTrackingText(ctx, C.sub, 0, 548, 2, 'left');
+
+      ctx.font = `500 13px ${K.FONT_MONO}`;
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.72)';
+      K.drawTrackingText(ctx, C.tag, 0, 606, 3.2, 'left');
+    }
+    ctx.restore();
+  }
+
+  Cine.scene({
+    title: '07 · 高速摄影液态铬金',
+    duration: 10,
+    fps: 30,
+    fonts: [`700 84px ${K.FONT_SERIF}`, `400 28px ${K.FONT_SANS}`],
+    cues,
+    render(t) {
+      const st = simTime(t);
+      const dtHit = st - HIT_TIME;
+
+      // Droplets 0..4: [0]=hero chrome sphere, [1..4]=24K gold satellites
+      const droplets = new Float32Array(5 * 4);
+      const coreMorph = win(t, 4.95, 1.55, E.inOutCubic);
+      const gather = win(t, 2.25, 2.4, E.inOutCubic);
+      const lift = win(t, 2.55, 2.5, E.outCubic) * 1.02;
+
+      // Hero chrome droplet drop -> flattens into splash base -> rises to (0, 1.02, 0) -> morphs into sculpt
+      let h0y = 0.34;
+      let r0 = 0.36;
+      if (dtHit < 0) {
+        h0y = 0.34 + 0.5 * GRAV * dtHit * dtHit;
+      } else {
+        const crownWindow = Math.sin(Math.PI * clamp(dtHit / 1.4, 0, 1));
+        const rebound = win(t, 2.15, 2.65, E.inOutCubic);
+        h0y = lerp(0.14 - 0.08 * crownWindow, 1.02, rebound);
+        r0 = lerp(lerp(0.36, 0.16, crownWindow), 0.0, smoothstep(0.35, 0.85, coreMorph));
+      }
+      droplets[0] = 0;
+      droplets[1] = h0y;
+      droplets[2] = 0;
+      droplets[3] = r0;
+
+      // 4 Satellite 24K Gold droplets spiraling in & rising to feed the central core
+      for (let i = 1; i < 5; i++) {
+        const ang = (i - 1) * (Math.PI / 2) + t * 1.15;
+        const rad = lerp(1.52, 0.22, gather) * (1 - coreMorph);
+        const gy = lerp(0.20, 1.02, lift) + Math.sin(t * 2.1 + i * 1.7) * 0.26 * (1 - coreMorph);
+        const gr = lerp(0.18, 0.0, smoothstep(0.3, 0.85, coreMorph));
+        droplets[i * 4 + 0] = Math.cos(ang) * rad;
+        droplets[i * 4 + 1] = gy;
+        droplets[i * 4 + 2] = Math.sin(ang) * rad;
+        droplets[i * 4 + 3] = gr;
+      }
+
+      // Dramatic tall fluted crown splash active right after impact during bullet-time
+      const splashProg = clamp(dtHit / 1.4, 0, 1);
+      const splashFade = dtHit > 0 ? Math.sin(Math.PI * Math.pow(splashProg, 0.58)) * (1 - win(t, 2.35, 0.85, E.outQuad)) : 0;
+      const crownR = 0.36 + splashProg * 0.48;
+      const crownH = 0.88 * splashFade;
+      const rippleAmp = dtHit > 0 ? 0.028 * Math.exp(-dtHit * 1.1) * (1 - win(t, 3.0, 1.0, E.outQuad)) : 0;
+
+      const crownPts = new Float32Array(9 * 4);
+      for (let i = 0; i < 9; i++) {
+        const a = (i / 9) * Math.PI * 2 + 0.04;
+        const speedR = 0.54 + (i % 3) * 0.1;
+        const speedY = 2.05 + (i % 2) * 0.3;
+        const ptT = Math.max(0, dtHit);
+        const pr = 0.42 + speedR * ptT;
+        const py = Math.max(0.08, speedY * ptT - 1.35 * ptT * ptT + 0.36);
+        const pRad = splashFade > 0.02 ? (0.048 + (i % 3) * 0.012) * clamp(splashFade * 1.4, 0, 1) : 0;
+        crownPts[i * 4 + 0] = Math.cos(a) * pr;
+        crownPts[i * 4 + 1] = py;
+        crownPts[i * 4 + 2] = Math.sin(a) * pr;
+        crownPts[i * 4 + 3] = pRad;
+      }
+
+      // Camera choreography: low angle macro on splash -> orbital rise -> right-third luxury framing
+      const orbit = win(t, 0.2, 6.8, E.inOutSine);
+      const lockShift = win(t, 7.2, 1.35, E.inOutCubic);
+      const az = lerp(-0.45, 0.72, orbit);
+      const dist = lerp(3.1, 4.15, win(t, 2.2, 5.0, E.inOutSine)) + lerp(0, 0.3, lockShift);
+      const camY = lerp(0.55, 1.48, win(t, 1.4, 5.5, E.inOutSine));
+
+      const camPos = [Math.sin(az) * dist, camY, Math.cos(az) * dist];
+      const camTarget = [lerp(0.0, -0.96, lockShift), lerp(0.32, 0.96, win(t, 2.0, 3.8, E.inOutCubic)), 0.0];
+      const focusDist = Math.hypot(camPos[0] - 0, camPos[1] - 0.95, camPos[2] - 0);
+
+      const sweepAngle = lerp(-1.2, 1.4, win(t, 5.0, 4.5, E.inOutSine));
+      const sweepInt = win(t, 5.2, 1.5, E.outQuad) * (1 - win(t, 8.8, 1.0, E.inQuad));
+      const fade = win(t, 0.0, 0.25, E.outQuad);
+
+      RM.render(
+        t,
+        {
+          uRo: camPos,
+          uTa: camTarget,
+          uDroplets: { fv4: droplets },
+          uSplash: [crownR, crownH, rippleAmp],
+          uCrownPts: { fv4: crownPts },
+          uCoreMorph: coreMorph,
+          uIrid: 0.35 + 0.3 * Math.sin(t * 0.8),
+          uSweep: [sweepAngle, sweepInt],
+          uFade: fade,
+        },
+        { focusDist }
+      );
+
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      drawLuxuryTitle(t);
+      K.drawCornerSignature(ctx, C.brand, t, 0.44);
+    },
+  });
+})();
+</script>
+</body>
+</html>

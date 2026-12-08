@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>25 · 镜面金钢牛顿摆 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, inv, E } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    labTag: 'MOMENTUM CONSERVATION // KINETIC CHAIN',
+    hit1: '01 · 初始变量触发',
+    hit2: '02 · 穿透中枢传导',
+    hit3: '03 · 终端高能引爆！',
+    kicker: 'CAUSAL DEDUCTION · 深度逻辑推演',
+    title: '因果推演局',
+    sub: '环环相扣 · 看清每一次关键蝴蝶效应',
+    brand: '',
+  });
+
+  const stage = Cine.makeStage('#f6f2e8');
+  const { ctx } = Cine.canvas2d(stage, 1);
+
+  // Exact tangent pendulum collision schedule:
+  // Swing 1 (0.00 -> 0.64s): Ball 0 swings from -0.80 rad down to 0.00 rad -> HIT 1 at 0.64s!
+  // Swing 2 (0.68 -> 1.48s): Ball 4 (24K Gold) launches to +0.82 rad (1.08s) and returns to 0 -> HIT 2 at 1.48s!
+  // Swing 3 (1.52 -> 2.28s): Ball 0 launches to -0.82 rad (1.90s) and returns to 0 -> HIT 3 at 2.28s!
+  // Swing 4 (2.32 -> 6.00s): Continuous steady harmonic Newton's Cradle alternation!
+  const H1 = 0.64;
+  const H2 = 1.48;
+  const H3 = 2.28;
+
+  function computeAnglesAndGlows(t) {
+    const angles = [0, 0, 0, 0, 0];
+    const glows = [0, 0, 0, 0, 0];
+    const MAX_A = 0.80;
+
+    if (t < H1) {
+      const u = inv(0.0, H1, t);
+      angles[0] = -MAX_A * Math.cos(u * Math.PI * 0.5);
+    } else if (t < H1 + 0.05) {
+      // Rapid 50ms compression wave traveling left -> right across balls 1, 2, 3!
+      const p = inv(H1, H1 + 0.05, t);
+      glows[1] = 1 - Math.abs(p - 0.2) * 3;
+      glows[2] = 1 - Math.abs(p - 0.5) * 3;
+      glows[3] = 1 - Math.abs(p - 0.8) * 3;
+    } else if (t < H2) {
+      const u = inv(H1 + 0.05, H2, t);
+      angles[4] = MAX_A * Math.sin(u * Math.PI);
+      glows[4] = Math.max(0, 1 - (t - H1) * 2.5);
+    } else if (t < H2 + 0.05) {
+      const p = inv(H2, H2 + 0.05, t);
+      glows[3] = 1 - Math.abs(p - 0.2) * 3;
+      glows[2] = 1 - Math.abs(p - 0.5) * 3;
+      glows[1] = 1 - Math.abs(p - 0.8) * 3;
+    } else if (t < H3) {
+      const u = inv(H2 + 0.05, H3, t);
+      angles[0] = -MAX_A * Math.sin(u * Math.PI);
+      glows[0] = Math.max(0, 1 - (t - H2) * 2.5);
+    } else if (t < H3 + 0.05) {
+      const p = inv(H3, H3 + 0.05, t);
+      glows[1] = 1; glows[2] = 1; glows[3] = 1;
+    } else {
+      // Continuous smooth physics oscillation from H3 + 0.05 onward!
+      const cyc = (t - (H3 + 0.05)) * 3.6;
+      const s = Math.sin(cyc);
+      if (s >= 0) {
+        angles[4] = MAX_A * 0.88 * s;
+        glows[4] = s * 0.6;
+      } else {
+        angles[0] = MAX_A * 0.88 * s;
+        glows[0] = -s * 0.4;
+      }
+    }
+    return { angles, glows };
+  }
+
+  function drawMirrorSphere(c, x, y, r, isGold, pulseGlow, neighborLeft, neighborRight) {
+    c.save();
+    c.translate(x, y);
+
+    if (pulseGlow > 0.05) {
+      const pg = c.createRadialGradient(0, 0, r * 0.4, 0, 0, r * 1.65);
+      pg.addColorStop(0, `rgba(251, 191, 36, ${0.65 * clamp(pulseGlow, 0, 1)})`);
+      pg.addColorStop(1, 'rgba(251, 191, 36, 0)');
+      c.fillStyle = pg;
+      c.beginPath(); c.arc(0, 0, r * 1.65, 0, Math.PI * 2); c.fill();
+    }
+
+    c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2);
+    c.save();
+    c.clip();
+
+    // Realistic Studio HDR Horizon Reflection inside sphere!
+    const hg = c.createLinearGradient(0, -r, 0, r);
+    if (isGold) {
+      hg.addColorStop(0.00, '#fffbeb');
+      hg.addColorStop(0.32, '#fde047');
+      hg.addColorStop(0.48, '#f59e0b');
+      hg.addColorStop(0.56, '#78350f'); // crisp studio horizon band!
+      hg.addColorStop(0.72, '#d97706');
+      hg.addColorStop(1.00, '#fef08a');
+    } else {
+      hg.addColorStop(0.00, '#ffffff');
+      hg.addColorStop(0.34, '#cbd5e1');
+      hg.addColorStop(0.49, '#64748b');
+      hg.addColorStop(0.56, '#0f172a'); // crisp dark walnut-studio horizon reflection!
+      hg.addColorStop(0.74, '#94a3b8');
+      hg.addColorStop(1.00, '#f1f5f9');
+    }
+    c.fillStyle = hg;
+    c.fillRect(-r, -r, r * 2, r * 2);
+
+    // Side fresnel reflections of adjacent spheres!
+    if (neighborLeft) {
+      c.fillStyle = 'rgba(15, 23, 42, 0.28)';
+      c.beginPath(); c.arc(-r * 0.88, 0, r * 0.42, 0, Math.PI * 2); c.fill();
+    }
+    if (neighborRight) {
+      c.fillStyle = neighborRight === 'gold' ? 'rgba(245, 158, 11, 0.48)' : 'rgba(15, 23, 42, 0.28)';
+      c.beginPath(); c.arc(r * 0.88, 0, r * 0.42, 0, Math.PI * 2); c.fill();
+    }
+
+    // Internal kinetic gold flash during momentum transfer!
+    if (pulseGlow > 0.05) {
+      c.fillStyle = `rgba(254, 240, 138, ${0.58 * clamp(pulseGlow, 0, 1)})`;
+      c.fillRect(-r, -r, r * 2, r * 2);
+    }
+
+    // Crisp studio softbox highlight oval
+    c.fillStyle = '#ffffff';
+    c.beginPath();
+    c.ellipse(-r * 0.34, -r * 0.42, r * 0.26, r * 0.13, -0.5, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+
+    c.strokeStyle = '#0f172a';
+    c.lineWidth = 4.5;
+    c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.stroke();
+
+    // Top brass eyelet lug where wire attaches
+    c.fillStyle = '#fbbf24';
+    c.fill(K.roundRectPath(-9, -r - 10, 18, 12, 4));
+    c.strokeStyle = '#0f172a'; c.lineWidth = 3;
+    c.stroke(K.roundRectPath(-9, -r - 10, 18, 12, 4));
+
+    c.restore();
+  }
+
+  function drawNewtonsCradle(c, cx, cy, scale, t) {
+    const R = 68;
+    const L = 410;
+    const pivotY = -245;
+    const baseY = 258;
+    const { angles, glows } = computeAnglesAndGlows(t);
+
+    c.save();
+    c.translate(cx, cy);
+    c.scale(scale, scale);
+
+    // 1. Heavy Walnut & 24K Brass Architectural Plinth Base!
+    c.fillStyle = 'rgba(15, 23, 42, 0.18)';
+    c.fill(K.roundRectPath(-530, baseY + 26, 1060, 82, 24));
+
+    const wg = c.createLinearGradient(-520, baseY, 520, baseY + 86);
+    wg.addColorStop(0, '#78350f');
+    wg.addColorStop(0.45, '#451a03');
+    wg.addColorStop(1, '#290f02');
+    c.fillStyle = wg;
+    c.fill(K.roundRectPath(-520, baseY, 1040, 84, 20));
+    c.strokeStyle = '#0f172a'; c.lineWidth = 5;
+    c.stroke(K.roundRectPath(-520, baseY, 1040, 84, 20));
+
+    // Inlaid 24K Brass Plaque Strip along plinth front
+    c.fillStyle = '#fbbf24';
+    c.fill(K.roundRectPath(-340, baseY + 24, 680, 36, 10));
+    c.strokeStyle = '#1e293b'; c.lineWidth = 3;
+    c.stroke(K.roundRectPath(-340, baseY + 24, 680, 36, 10));
+    c.fillStyle = '#451a03';
+    c.font = `900 15px ${K.FONT_MONO}`;
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(C.labTag, 0, baseY + 43);
+
+    // 2. Back Chrome Arch Rail (3D depth offset!)
+    c.strokeStyle = '#64748b'; c.lineWidth = 16; c.lineJoin = 'round'; c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(-435, baseY);
+    c.lineTo(-435, pivotY - 22);
+    c.lineTo(435, pivotY - 22);
+    c.lineTo(435, baseY);
+    c.stroke();
+
+    // 3. Five Pendulum Spheres + Dual V-Suspension Steel Wires + Cast Shadows on Walnut Plinth!
+    const ballPos = [];
+    for (let i = 0; i < 5; i++) {
+      const px = (i - 2) * (2 * R);
+      const a = angles[i];
+      const bx = px + Math.sin(a) * L;
+      const by = pivotY + Math.cos(a) * L;
+      ballPos.push({ px, bx, by, a });
+
+      // Dynamic shadow on walnut top deck
+      const lift = 1 - Math.cos(a);
+      c.fillStyle = `rgba(0, 0, 0, ${0.32 * (1 - lift * 1.4)})`;
+      c.beginPath();
+      c.ellipse(bx, baseY + 8, R * (0.85 - lift * 0.4), 12, 0, 0, Math.PI * 2);
+      c.fill();
+
+      // Back wire + Front wire converging at top eyelet lug (bx, by - R - 8)!
+      c.strokeStyle = '#334155'; c.lineWidth = 3;
+      c.beginPath(); c.moveTo(px - 14, pivotY - 22); c.lineTo(bx, by - R - 8); c.stroke();
+      c.strokeStyle = '#0f172a'; c.lineWidth = 3.5;
+      c.beginPath(); c.moveTo(px + 10, pivotY); c.lineTo(bx, by - R - 8); c.stroke();
+    }
+
+    // Contact spark rings right at exact collision moments (H1, H2, H3)!
+    [
+      { ht: H1, x: -1.5 * 2 * R + R },
+      { ht: H2, x: 1.5 * 2 * R - R },
+      { ht: H3, x: -1.5 * 2 * R + R },
+    ].forEach(({ ht, x }) => {
+      const dt = t - ht;
+      if (dt >= 0 && dt < 0.28) {
+        const u = dt / 0.28;
+        c.strokeStyle = `rgba(245, 158, 11, ${0.95 * (1 - u)})`;
+        c.lineWidth = 7 * (1 - u) + 1;
+        c.beginPath();
+        c.arc(x, pivotY + L, 24 + E.outQuart(u) * 140, 0, Math.PI * 2);
+        c.stroke();
+      }
+    });
+
+    for (let i = 0; i < 5; i++) {
+      const { bx, by } = ballPos[i];
+      const nL = i > 0 && Math.abs(angles[i] - angles[i - 1]) < 0.05;
+      const nR = i < 4 && Math.abs(angles[i] - angles[i + 1]) < 0.05 ? (i + 1 === 4 ? 'gold' : true) : false;
+      drawMirrorSphere(c, bx, by, R, i === 4, glows[i], nL, nR);
+    }
+
+    // 4. Front Polished Chrome Arch Frame + Brass Top Collars!
+    c.strokeStyle = '#0f172a'; c.lineWidth = 22;
+    c.beginPath();
+    c.moveTo(-455, baseY + 6);
+    c.lineTo(-455, pivotY);
+    c.lineTo(455, pivotY);
+    c.lineTo(455, baseY + 6);
+    c.stroke();
+
+    c.strokeStyle = '#f1f5f9'; c.lineWidth = 13;
+    c.beginPath();
+    c.moveTo(-455, baseY + 6);
+    c.lineTo(-455, pivotY);
+    c.lineTo(455, pivotY);
+    c.lineTo(455, baseY + 6);
+    c.stroke();
+
+    // 5 Brass Wire-Anchor Ferrules along front top bar
+    for (let i = 0; i < 5; i++) {
+      const px = (i - 2) * (2 * R) + 10;
+      c.fillStyle = '#fbbf24';
+      c.fill(K.roundRectPath(px - 12, pivotY - 12, 24, 24, 6));
+      c.strokeStyle = '#0f172a'; c.lineWidth = 3;
+      c.stroke(K.roundRectPath(px - 12, pivotY - 12, 24, 24, 6));
+    }
+
+    c.restore();
+  }
+
+  Cine.scene({
+    title: '25 · 镜面金钢牛顿摆',
+    duration: 6,
+    fps: 30,
+    fonts: [`900 142px ${K.FONT_SANS}`, `900 32px ${K.FONT_SANS}`, `800 20px ${K.FONT_MONO}`],
+    cues: [
+      { t: 0.64, sfx: 'steel_clack', gain: 0.94, pan: -0.22 },
+      { t: 1.48, sfx: 'steel_clack', gain: 0.94, pan: 0.22 },
+      { t: 2.28, sfx: 'steel_clack_heavy', gain: 0.98, pan: 0 },
+      { t: 2.34, sfx: 'star_chime', gain: 0.80, pan: 0.20 },
+      { t: 3.12, sfx: 'whoosh_up', gain: 0.76, pan: 0 },
+      { t: 3.68, sfx: 'orb_land', gain: 0.84, pan: -0.25 },
+    ],
+    setup() {},
+    render(t) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      const heroMoveU = E.inOutCubic(inv(3.04, 3.60, t));
+      const tyAlpha = E.outCubic(inv(3.42, 3.86, t));
+
+      // 1. Sunlit Architectural Cream & Royal-Cobalt Studio Backdrop
+      const bg = ctx.createRadialGradient(960, 480, 100, 960, 540, 1220);
+      bg.addColorStop(0, '#ffffff');
+      bg.addColorStop(0.58, '#f6f2e8');
+      bg.addColorStop(1, '#e2d9c5');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Top & Bottom Royal-Cobalt Architectural Trim Bars
+      ctx.fillStyle = '#1e3a8a';
+      ctx.fillRect(0, 0, W, 56);
+      ctx.fillRect(0, H - 56, W, 56);
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(0, 56, W, 6);
+      ctx.fillRect(0, H - 62, W, 6);
+
+      // Golden shockwave ring on 3rd super-impact (t = 2.28s)
+      if (t >= H3 && t < H3 + 0.72) {
+        const su = inv(H3, H3 + 0.72, t);
+        ctx.save();
+        ctx.strokeStyle = `rgba(30, 58, 138, ${0.42 * (1 - su)})`;
+        ctx.lineWidth = 8 * (1 - su) + 2;
+        ctx.beginPath();
+        ctx.arc(960, 540, 240 + E.outQuart(su) * 520, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 2. Render 5-Sphere Chrome & 24K Gold Newton's Cradle!
+      const cradleX = lerp(960, 455, heroMoveU);
+      const cradleY = lerp(520, 545, heroMoveU);
+      const cradleScale = lerp(1.06, 0.68, heroMoveU);
+      drawNewtonsCradle(ctx, cradleX, cradleY, cradleScale, t);
+
+      // 3. Impact Callout Pill below Plinth in Acts 1–3 (0.64 -> 2.98s)
+      if (t >= H1 && t < 3.00) {
+        const fade = 1 - inv(2.82, 3.00, t);
+        const txt = t < H2 ? C.hit1 : (t < H3 ? C.hit2 : C.hit3);
+        const col = t < H2 ? '#38bdf8' : (t < H3 ? '#f59e0b' : '#10b981');
+        ctx.save();
+        ctx.globalAlpha = fade;
+        ctx.translate(960, 952);
+        ctx.font = `900 30px ${K.FONT_SANS}`;
+        const bw = ctx.measureText(txt).width + 88;
+        ctx.fillStyle = '#0f172a';
+        ctx.fill(K.roundRectPath(-bw / 2, -32, bw, 64, 32));
+        ctx.strokeStyle = col; ctx.lineWidth = 3.5;
+        ctx.stroke(K.roundRectPath(-bw / 2, -32, bw, 64, 32));
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(txt, 0, 2);
+        ctx.restore();
+      }
+
+      // 4. Act 4 Hero Showcase Typography on the Right (3.42 -> 6.00s)
+      if (tyAlpha > 0.01) {
+        const rx = 865;
+        const slide = (1 - E.outExpo(inv(3.42, 3.96, t))) * 68;
+        ctx.save();
+        ctx.globalAlpha = tyAlpha;
+
+        ctx.fillStyle = '#1e3a8a';
+        ctx.fill(K.roundRectPath(rx + slide, 314, 440, 48, 24));
+        ctx.fillStyle = '#fde047';
+        ctx.font = `900 21px ${K.FONT_SANS}`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(C.kicker, rx + slide + 220, 339);
+
+        ctx.font = `900 142px ${K.FONT_SANS}`;
+        ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+        ctx.fillStyle = 'rgba(30, 58, 138, 0.14)';
+        ctx.fillText(C.title, rx + slide + 8, 536);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillText(C.title, rx + slide, 528);
+
+        // 4 Chrome + 1 Gold sphere-dot motif bar!
+        for (let i = 0; i < 5; i++) {
+          ctx.fillStyle = i === 4 ? '#f59e0b' : '#94a3b8';
+          ctx.beginPath(); ctx.arc(rx + slide + 22 + i * 54, 574, 16, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 3; ctx.stroke();
+        }
+        ctx.fillStyle = '#1e3a8a';
+        ctx.fillRect(rx + slide + 295, 570, 440, 8);
+
+        ctx.font = `800 34px ${K.FONT_SANS}`;
+        const sw = Math.min(930, ctx.measureText(C.sub).width + 88);
+        ctx.fillStyle = '#0f172a';
+        ctx.fill(K.roundRectPath(rx + slide, 624, sw, 68, 18));
+        ctx.fillStyle = '#fef08a';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(C.sub, rx + slide + sw * 0.5, 659);
+        ctx.restore();
+      }
+
+      if (!Cine.NOLABEL && C.brand) {
+        ctx.save();
+        ctx.globalAlpha = 0.7;
+        ctx.fillStyle = '#fde047';
+        ctx.font = `700 13px ${K.FONT_MONO}`;
+        K.drawTrackingText(ctx, C.brand, W - 48, H - 22, 1.5, 'right');
+        ctx.restore();
+      }
+    },
+  });
+})();
+</script>
+</body>
+</html>

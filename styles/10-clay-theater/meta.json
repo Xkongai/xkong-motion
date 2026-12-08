@@ -1,0 +1,24 @@
+{
+  "id": "10",
+  "slug": "clay-theater",
+  "name": "手捏彩泥定格剧场",
+  "nameEn": "12fps Claymation Theater",
+  "category": "趣味科普 / 寓言故事",
+  "description": "多层彩泥山丘与悬挂星月下，披红围巾的小人提灯跃过溪石。",
+  "tags": [
+    "定格剧场",
+    "指纹肌理",
+    "提灯暖光"
+  ],
+  "palette": [
+    "#15192d",
+    "#c85a3e",
+    "#4a7c59",
+    "#ffcf66"
+  ],
+  "duration": 10,
+  "fps": 30,
+  "mb": 1,
+  "shutter": 0.5,
+  "audioProfile": "clay"
+}

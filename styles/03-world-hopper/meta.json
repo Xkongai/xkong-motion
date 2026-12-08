@@ -1,0 +1,24 @@
+{
+  "id": "03",
+  "slug": "world-hopper",
+  "name": "弹跳万象穿梭",
+  "nameEn": "Newtonian Sphere Radial 4-World Hopper",
+  "category": "综合盘点 / 创意混剪 / 频道总片头",
+  "description": "流光棱镜球沿地面连续四次重力弹跳，每次触地激起圆形冲击波瞬间切换翡翠生态、赤陶拱廊、赛博隧道与鎏金殿堂四重世界。",
+  "tags": [
+    "重力弹跳",
+    "冲击波换界",
+    "四重空间"
+  ],
+  "palette": [
+    "#10b981",
+    "#ea580c",
+    "#06b6d4",
+    "#f59e0b"
+  ],
+  "duration": 6,
+  "fps": 30,
+  "mb": 4,
+  "shutter": 0.5,
+  "audioProfile": "hopper"
+}

@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>09 · 三维点云扫描 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/gl.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, smoothstep, win, E, rng, fbm2D } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    kicker: '09 · LIDAR POINT CLOUD',
+    title: '万物皆可建模',
+    sub: '一束激光扫过 · 万千光点凝成秩序',
+    brand: '',
+  });
+
+  Cine.shaderHandlesJitter = true;
+  const stage = Cine.makeStage('#040812');
+  const { gl, width: PW, height: PH } = CineGL.createContext(stage, 0);
+  const { ctx } = Cine.canvas2d(stage, 2);
+
+  // Offscreen Float16 HDR + dual blur targets
+  const hdr = CineGL.createTarget(gl, PW, PH, { float: true });
+  const dw = Math.max(4, (PW / 4) | 0);
+  const dh = Math.max(4, (PH / 4) | 0);
+  const bA = CineGL.createTarget(gl, dw, dh, { float: true });
+  const bB = CineGL.createTarget(gl, dw, dh, { float: true });
+
+  const NUM_PTS = 18000;
+  const NUM_LINKS = 378;
+
+  // Shaders
+  const PT_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aSrc;
+layout(location=1) in vec3 aDst;
+layout(location=2) in vec4 aMeta; // x=seed, y=baseSize, z=knotT, w=band
+
+uniform mat4 uVP;
+uniform float uTime;
+uniform float uScale;
+uniform float uFocusDist;
+uniform float uAperture;
+uniform float uShiftX;
+uniform vec2 uRes;
+uniform vec2 uJit;
+
+out vec3 vCol;
+out float vAlpha;
+out float vEdge;
+
+vec3 rotY3(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(c*p.x - s*p.z, p.y, s*p.x + c*p.z); }
+vec3 rotX3(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(p.x, c*p.y - s*p.z, s*p.y + c*p.z); }
+
+void main() {
+  float mStart = 2.65 + aMeta.x * 1.15;
+  float m = smoothstep(mStart, mStart + 1.85, uTime);
+  m = m * m * (3.0 - 2.0 * m);
+
+  // Staggered swirling arc between terrain (aSrc) and torus-knot / geodesic core (aDst)
+  vec3 dstRot = rotY3(rotX3(aDst, 0.22), uTime * 0.28);
+  vec3 pos = mix(aSrc, dstRot, m);
+  float arc = sin(m * 3.14159265) * 0.72;
+  float twist = sin(m * 3.14159265) * (0.9 + aMeta.w * 0.6);
+  pos.xz = mat2(cos(twist), -sin(twist), sin(twist), cos(twist)) * pos.xz;
+  pos.y += arc;
+  pos.x += uShiftX * m;
+
+  // Ambient subtle breathing hover
+  pos.y += sin(uTime * 1.6 + aMeta.x * 19.0) * 0.035;
+
+  // Wavefront LiDAR radial scan ignition at t = 0.35s + second swarm-wake scan at t = 2.0s
+  float scanR = max(0.0, (uTime - 0.35) * 4.2);
+  float scanR2 = max(0.0, (uTime - 2.05) * 3.8);
+  float distSrc = length(aSrc.xz);
+  float waveBand = exp(-pow((distSrc - scanR) / 0.45, 2.0)) + exp(-pow((distSrc - scanR2) / 0.52, 2.0)) * 0.85;
+  float scanned = smoothstep(scanR + 0.3, scanR - 0.5, distSrc);
+  float coalesce = sin(m * 3.14159265);
+
+  // Traveling synaptic golden-amber energy pulse along assembled torus knot
+  float pulse = exp(-pow(fract(aMeta.z - uTime * 0.24) - 0.5, 2.0) * 42.0) * smoothstep(0.35, 1.0, m);
+
+  vec4 clipPos = uVP * vec4(pos, 1.0);
+  clipPos.xy += (uJit / uRes) * 2.0 * clipPos.w;
+  gl_Position = clipPos;
+
+  float depth = max(0.4, clipPos.w);
+  float coc = abs(depth - uFocusDist) * uAperture;
+  float basePx = aMeta.y * uScale * (3.8 / depth);
+  float ptPx = clamp(basePx + coc * uScale, 1.8, 34.0 * uScale);
+  gl_PointSize = ptPx;
+
+  // Energy-conserving brightness when bokeh disc expands
+  float areaGain = pow(clamp(basePx / ptPx, 0.16, 1.0), 1.32);
+
+  vec3 cDim = vec3(0.05, 0.18, 0.40);
+  vec3 cTeal = vec3(0.0, 0.96, 0.84);
+  vec3 cSky = vec3(0.24, 0.76, 1.0);
+  vec3 cGold = vec3(1.0, 0.74, 0.18);
+
+  vec3 baseCol = mix(cSky, cTeal, aMeta.w);
+  vec3 col = mix(cDim * 0.72, baseCol * 1.28, scanned);
+  col += mix(cTeal, cGold, 0.55) * waveBand * 1.85;
+  col += mix(cSky, cTeal, aMeta.w) * coalesce * 1.35;
+  col = mix(col, mix(cTeal, cSky, 0.35 + 0.4 * sin(aMeta.z * 6.28)), m * 0.85);
+  col += cGold * pulse * 2.5;
+
+  float fadeOut = smoothstep(0.0, 0.3, uTime);
+  vCol = col * areaGain * fadeOut * (0.85 + 0.55 * m);
+  vAlpha = clamp(areaGain * 1.25, 0.08, 1.0);
+  vEdge = smoothstep(2.0, 12.0, coc);
+}`;
+
+  const PT_FS = `#version 300 es
+precision highp float;
+in vec3 vCol;
+in float vAlpha;
+in float vEdge;
+out vec4 fragColor;
+
+void main() {
+  vec2 uv = gl_PointCoord * 2.0 - 1.0;
+  float r = length(uv);
+  if (r > 1.0) discard;
+  // Optical aperture bokeh disc: sharper Gaussian center when focused, brighter thin ring edge when defocused
+  float core = exp(-r * r * mix(3.4, 1.6, vEdge));
+  float ring = smoothstep(0.62, 0.88, r) * smoothstep(1.0, 0.88, r) * 0.65 * vEdge;
+  float disc = clamp(core + ring, 0.0, 1.0) * smoothstep(1.0, 0.75, r);
+  fragColor = vec4(vCol * disc, vAlpha * disc);
+}`;
+
+  const LINE_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aSrc;
+layout(location=1) in vec3 aDst;
+layout(location=2) in float aSeed;
+
+uniform mat4 uVP;
+uniform float uTime;
+uniform float uShiftX;
+uniform vec2 uRes;
+uniform vec2 uJit;
+
+out float vGlow;
+
+vec3 rotY3(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(c*p.x - s*p.z, p.y, s*p.x + c*p.z); }
+vec3 rotX3(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(p.x, c*p.y - s*p.z, s*p.y + c*p.z); }
+
+void main() {
+  float m = smoothstep(4.2 + aSeed * 0.9, 5.7 + aSeed * 0.9, uTime);
+  m = m * m * (3.0 - 2.0 * m);
+  vec3 pos = rotY3(rotX3(aDst, 0.22), uTime * 0.28);
+  pos.x += uShiftX;
+  vec4 clipPos = uVP * vec4(pos, 1.0);
+  clipPos.xy += (uJit / uRes) * 2.0 * clipPos.w;
+  gl_Position = clipPos;
+  vGlow = m;
+}`;
+
+  const LINE_FS = `#version 300 es
+precision highp float;
+in float vGlow;
+out vec4 fragColor;
+void main() {
+  fragColor = vec4(vec3(0.05, 0.78, 0.88) * 0.32 * vGlow, 1.0);
+}`;
+
+  function buildProg(vsSrc, fsSrc) {
+    const mk = (type, src) => {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+      return sh;
+    };
+    const p = gl.createProgram();
+    gl.attachShader(p, mk(gl.VERTEX_SHADER, vsSrc));
+    gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fsSrc));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    return p;
+  }
+
+  const FULL_VS = `#version 300 es
+precision highp float;
+out vec2 vUv;
+void main() {
+  vec2 pos = vec2(float((gl_VertexID & 1) << 2) - 1.0, float((gl_VertexID & 2) << 1) - 1.0);
+  vUv = pos * 0.5 + 0.5;
+  gl_Position = vec4(pos, 0.0, 1.0);
+}`;
+
+  const brightQuad = CineGL.createShaderQuad(
+    gl,
+    `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 fragColor;
+uniform sampler2D sSrc;
+void main() {
+  vec3 c = texture(sSrc, vUv).rgb;
+  float l = max(c.r, max(c.g, c.b));
+  fragColor = vec4(c * smoothstep(0.65, 1.15, l), 1.0);
+}`
+  );
+
+  const blurQuad = CineGL.createShaderQuad(
+    gl,
+    `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 fragColor;
+uniform sampler2D sSrc; uniform vec2 uDir;
+void main() {
+  vec3 c = texture(sSrc, vUv).rgb * 0.227027;
+  c += texture(sSrc, clamp(vUv + uDir * 1.3846, 0.001, 0.999)).rgb * 0.316216;
+  c += texture(sSrc, clamp(vUv - uDir * 1.3846, 0.001, 0.999)).rgb * 0.316216;
+  c += texture(sSrc, clamp(vUv + uDir * 3.2308, 0.001, 0.999)).rgb * 0.070270;
+  c += texture(sSrc, clamp(vUv - uDir * 3.2308, 0.001, 0.999)).rgb * 0.070270;
+  fragColor = vec4(c, 1.0);
+}`
+  );
+
+  const compQuad = CineGL.createShaderQuad(
+    gl,
+    `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 fragColor;
+uniform sampler2D sScene; uniform sampler2D sBloom; uniform float uTime;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+void main() {
+  vec2 d = vUv - 0.5;
+  vec3 bg = mix(vec3(0.012, 0.022, 0.052), vec3(0.006, 0.010, 0.026), smoothstep(0.0, 0.85, length(d)));
+  vec3 col = bg + texture(sScene, vUv).rgb + texture(sBloom, vUv).rgb * 0.92;
+  col = aces(col * 1.18);
+  col = pow(col, vec3(1.0 / 2.2));
+  col *= 1.0 - 0.34 * smoothstep(0.35, 1.0, length(d * vec2(1.2, 1.0)));
+  col += (hash(gl_FragCoord.xy + fract(uTime * 17.3) * 71.0) - 0.5) * 0.014;
+  fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}`
+  );
+
+  const ptProg = buildProg(PT_VS, PT_FS);
+  const lineProg = buildProg(LINE_VS, LINE_FS);
+
+  // Generate deterministic 18,000 points + 380 filament lines
+  const rand = rng(505);
+  const srcArr = new Float32Array(NUM_PTS * 3);
+  const dstArr = new Float32Array(NUM_PTS * 3);
+  const metaArr = new Float32Array(NUM_PTS * 4);
+
+  function torusKnotPt(u, rTube, rOffset) {
+    const p = 3;
+    const q = 5;
+    const pu = p * u;
+    const qu = q * u;
+    const cr = 1.35 + 0.52 * Math.cos(qu);
+    const cx = cr * Math.cos(pu);
+    const cy = 0.56 * Math.sin(qu) + 0.18;
+    const cz = cr * Math.sin(pu);
+    // Tangent & binormal perturbation
+    const a1 = rOffset * 6.283185;
+    const a2 = rTube;
+    return [cx + Math.cos(a1) * a2, cy + Math.sin(a1) * a2 * 0.8, cz + Math.sin(a1 + 1.2) * a2];
+  }
+
+  for (let i = 0; i < NUM_PTS; i++) {
+    // Source: structured topographic wave sheet + scatter
+    const col = i % 150;
+    const row = Math.floor(i / 150);
+    const gx = (col / 149 - 0.5) * 9.2 + (rand() - 0.5) * 0.08;
+    const gz = (row / 119 - 0.5) * 7.6 + (rand() - 0.5) * 0.08;
+    const gy = fbm2D(gx * 0.42 + 2.1, gz * 0.42 - 1.4, 3) * 1.35 - 0.35;
+    srcArr[i * 3] = gx;
+    srcArr[i * 3 + 1] = gy;
+    srcArr[i * 3 + 2] = gz;
+
+    // Destination: 78% Torus-Knot sculpture + 22% nested luminous geodesic core sphere
+    const isCore = i % 5 === 0;
+    const knotT = rand();
+    if (!isCore) {
+      const u = knotT * Math.PI * 2;
+      const rad = (0.08 + Math.pow(rand(), 1.6) * 0.26);
+      const [dx, dy, dz] = torusKnotPt(u, rad, rand());
+      dstArr[i * 3] = dx;
+      dstArr[i * 3 + 1] = dy;
+      dstArr[i * 3 + 2] = dz;
+    } else {
+      const th = rand() * Math.PI * 2;
+      const ph = Math.acos(2 * rand() - 1);
+      const rr = 0.45 + rand() * 0.22;
+      dstArr[i * 3] = rr * Math.sin(ph) * Math.cos(th);
+      dstArr[i * 3 + 1] = rr * Math.cos(ph) + 0.18;
+      dstArr[i * 3 + 2] = rr * Math.sin(ph) * Math.sin(th);
+    }
+
+    metaArr[i * 4] = rand();
+    metaArr[i * 4 + 1] = isCore ? 2.6 + rand() * 1.4 : 2.1 + rand() * 1.8;
+    metaArr[i * 4 + 2] = knotT;
+    metaArr[i * 4 + 3] = isCore ? 1.0 : rand() * 0.85;
+  }
+
+  const ptVao = gl.createVertexArray();
+  gl.bindVertexArray(ptVao);
+  const mkBuf = (loc, data, size) => {
+    const b = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+  };
+  mkBuf(0, srcArr, 3);
+  mkBuf(1, dstArr, 3);
+  mkBuf(2, metaArr, 4);
+
+  // Filaments buffer: 3 smooth helical waveguides tracing tangent segments along the (3,5) torus knot
+  const lSrc = new Float32Array(NUM_LINKS * 2 * 3);
+  const lDst = new Float32Array(NUM_LINKS * 2 * 3);
+  const lSeed = new Float32Array(NUM_LINKS * 2);
+  const segPerStrand = 126;
+  const duStep = (Math.PI * 2) / segPerStrand;
+  for (let s = 0; s < 3; s++) {
+    for (let k = 0; k < segPerStrand; k++) {
+      const i = s * segPerStrand + k;
+      const u0 = k * duStep;
+      const u1 = u0 + duStep;
+      const ph0 = ((s / 3) + (u0 / (Math.PI * 2)) * 3.0) % 1;
+      const ph1 = ((s / 3) + (u1 / (Math.PI * 2)) * 3.0) % 1;
+      const p0 = torusKnotPt(u0, 0.08, ph0);
+      const p1 = torusKnotPt(u1, 0.08, ph1);
+      const idx = i * 6;
+      lSrc[idx] = p0[0]; lSrc[idx + 1] = p0[1]; lSrc[idx + 2] = p0[2];
+      lSrc[idx + 3] = p1[0]; lSrc[idx + 4] = p1[1]; lSrc[idx + 5] = p1[2];
+      lDst[idx] = p0[0]; lDst[idx + 1] = p0[1]; lDst[idx + 2] = p0[2];
+      lDst[idx + 3] = p1[0]; lDst[idx + 4] = p1[1]; lDst[idx + 5] = p1[2];
+      const sd = k / segPerStrand;
+      lSeed[i * 2] = sd;
+      lSeed[i * 2 + 1] = sd;
+    }
+  }
+  const lineVao = gl.createVertexArray();
+  gl.bindVertexArray(lineVao);
+  mkBuf(0, lSrc, 3);
+  mkBuf(1, lDst, 3);
+  mkBuf(2, lSeed, 1);
+  gl.bindVertexArray(null);
+
+  function mul4(a, b) {
+    const o = new Float32Array(16);
+    for (let c = 0; c < 4; c++) {
+      for (let r = 0; r < 4; r++) {
+        o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+      }
+    }
+    return o;
+  }
+
+  function makeVP(ro, ta, fovDeg) {
+    const f = 1 / Math.tan((fovDeg * Math.PI) / 360);
+    const asp = 1920 / 1080;
+    const near = 0.2;
+    const far = 60.0;
+    const P = new Float32Array([f / asp, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, (2 * far * near) / (near - far), 0]);
+    let zx = ro[0] - ta[0], zy = ro[1] - ta[1], zz = ro[2] - ta[2];
+    const zl = Math.hypot(zx, zy, zz) || 1;
+    zx /= zl; zy /= zl; zz /= zl;
+    let xx = zz, xy = 0, xz = -zx;
+    const xl = Math.hypot(xx, xy, xz) || 1;
+    xx /= xl; xz /= xl;
+    const yx = zy * xz - zz * xy;
+    const yy = zz * xx - zx * xz;
+    const yz = zx * xy - zy * xx;
+    const V = new Float32Array([
+      xx, yx, zx, 0,
+      xy, yy, zy, 0,
+      xz, yz, zz, 0,
+      -(xx * ro[0] + xy * ro[1] + xz * ro[2]),
+      -(yx * ro[0] + yy * ro[1] + yz * ro[2]),
+      -(zx * ro[0] + zy * ro[1] + zz * ro[2]),
+      1,
+    ]);
+    return mul4(P, V);
+  }
+
+  Cine.scene({
+    title: '09 · 三维点云扫描',
+    duration: 10,
+    fps: 30,
+    fonts: [`800 76px ${K.FONT_SANS}`, `600 18px ${K.FONT_MONO}`],
+    cues: [
+      { t: 0.35, sfx: 'lidar_sweep', gain: 0.65, pan: 0 },
+      { t: 2.85, sfx: 'swarm_coalesce', gain: 0.62, pan: 0.15 },
+      { t: 6.35, sfx: 'focus_click', gain: 0.55, pan: -0.2 },
+    ],
+    render(t) {
+      // Camera descends from elevated terrain overview into right-weighted sculpture framing
+      const camP = win(t, 2.2, 4.4, E.inOutCubic);
+      const ro = [lerp(0.0, 0.25, camP), lerp(3.4, 1.05, camP), lerp(6.8, 5.2, camP)];
+      const ta = [lerp(0.0, 0.15, camP), lerp(-0.1, 0.18, camP), 0];
+      const vp = makeVP(ro, ta, lerp(48, 38, camP));
+      const shiftX = lerp(0.0, 0.78, win(t, 5.4, 1.4, E.inOutCubic));
+      // Aperture focus shifts cleanly at t = 6.2s
+      const focusDist = lerp(7.2, 5.15, win(t, 5.6, 1.4, E.outCubic));
+      const aperture = lerp(0.85, 1.75, win(t, 3.0, 3.5, E.inOutSine));
+
+      // 1. Render additive HDR points & filaments into Float16 HDR target
+      gl.bindFramebuffer(gl.FRAMEBUFFER, hdr.fb);
+      gl.viewport(0, 0, PW, PH);
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE);
+
+      gl.useProgram(lineProg);
+      gl.uniformMatrix4fv(gl.getUniformLocation(lineProg, 'uVP'), false, vp);
+      gl.uniform1f(gl.getUniformLocation(lineProg, 'uTime'), t);
+      gl.uniform1f(gl.getUniformLocation(lineProg, 'uShiftX'), shiftX);
+      gl.uniform2f(gl.getUniformLocation(lineProg, 'uRes'), PW, PH);
+      gl.uniform2f(gl.getUniformLocation(lineProg, 'uJit'), Cine.jitter[0], Cine.jitter[1]);
+      gl.bindVertexArray(lineVao);
+      gl.drawArrays(gl.LINES, 0, NUM_LINKS * 2);
+
+      gl.useProgram(ptProg);
+      gl.uniformMatrix4fv(gl.getUniformLocation(ptProg, 'uVP'), false, vp);
+      gl.uniform1f(gl.getUniformLocation(ptProg, 'uTime'), t);
+      gl.uniform1f(gl.getUniformLocation(ptProg, 'uScale'), RS);
+      gl.uniform1f(gl.getUniformLocation(ptProg, 'uFocusDist'), focusDist);
+      gl.uniform1f(gl.getUniformLocation(ptProg, 'uAperture'), aperture);
+      gl.uniform1f(gl.getUniformLocation(ptProg, 'uShiftX'), shiftX);
+      gl.uniform2f(gl.getUniformLocation(ptProg, 'uRes'), PW, PH);
+      gl.uniform2f(gl.getUniformLocation(ptProg, 'uJit'), Cine.jitter[0], Cine.jitter[1]);
+      gl.bindVertexArray(ptVao);
+      gl.drawArrays(gl.POINTS, 0, NUM_PTS);
+
+      gl.bindVertexArray(null);
+      gl.disable(gl.BLEND); // CRITICAL: disable additive blend before post-processing quads!
+
+      // 2. Bloom + Composite
+      brightQuad.use().set({ sSrc: { tex: hdr.tex, unit: 0 } }).draw(bA);
+      blurQuad.use().set({ sSrc: { tex: bA.tex, unit: 0 }, uDir: [1 / dw, 0] }).draw(bB);
+      blurQuad.use().set({ sSrc: { tex: bB.tex, unit: 0 }, uDir: [0, 1 / dh] }).draw(bA);
+      blurQuad.use().set({ sSrc: { tex: bA.tex, unit: 0 }, uDir: [1.6 / dw, 0] }).draw(bB);
+      blurQuad.use().set({ sSrc: { tex: bB.tex, unit: 0 }, uDir: [0, 1.6 / dh] }).draw(bA);
+      compQuad.use().set({ sScene: { tex: hdr.tex, unit: 0 }, sBloom: { tex: bA.tex, unit: 1 }, uTime: t }).draw(null);
+
+      // 3. Minimal editorial typography in clean left negative space
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      const tIn = win(t, 6.2, 0.85, E.outCubic);
+      if (tIn > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = tIn;
+        const dy = lerp(24, 0, tIn);
+
+        ctx.fillStyle = '#00f5d4';
+        ctx.font = `600 17px ${K.FONT_MONO}`;
+        K.drawTrackingText(ctx, C.kicker, 128, 432 + dy, 4, 'left');
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = `800 76px ${K.FONT_SANS}`;
+        ctx.textAlign = 'left';
+        ctx.fillText(C.title, 128, 524 + dy);
+
+        ctx.fillStyle = 'rgba(226,232,240,0.74)';
+        ctx.font = `400 26px ${K.FONT_SANS}`;
+        K.drawTrackingText(ctx, C.sub, 128, 582 + dy, 2, 'left');
+        ctx.restore();
+      }
+      K.drawCornerSignature(ctx, C.brand, t, 0.32);
+    },
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+{
+  "id": "19",
+  "slug": "foil-reveal",
+  "name": "流光礼盒揭秘",
+  "nameEn": "Royal Violet Foil Pack & Triptych Holo Reveal",
+  "category": "热点盘点 / 课程发布 / 高光揭晓",
+  "description": "皇家紫丝绒舞台上红金礼盒激光裁封，青紫双卡分列左右组成三联阵列，居中金卡一百八十度全息翻转跃入典藏纹章。",
+  "tags": [
+    "三联阵列",
+    "彩虹光栅",
+    "全息翻卡"
+  ],
+  "palette": [
+    "#3b0764",
+    "#fbbf24",
+    "#f72585",
+    "#00bbf9"
+  ],
+  "duration": 6,
+  "fps": 30,
+  "mb": 3,
+  "shutter": 0.5,
+  "audioProfile": "foil"
+}

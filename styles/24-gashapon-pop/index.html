@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>24 · 复古玻璃扭蛋机 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, inv, E, spring } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    plateText: 'CAPSULE ATELIER // TURN FOR SPARK',
+    badgeWord: '灵光',
+    popTag: '黄金扭蛋开启 · 核心干货揭晓',
+    kicker: 'FRESH DISCOVERY · 创意拆解',
+    title: '扭出好灵感',
+    sub: '每次拆开 · 都是让人眼前一亮的新鲜干货',
+    brand: '',
+  });
+
+  const stage = Cine.makeStage('#fff7ed');
+  const { ctx } = Cine.canvas2d(stage, 1);
+
+  const CAPS_DATA = [
+    { x: -135, y: 68,  col: '#2563eb', rot: 0.4 },
+    { x: 138,  y: 62,  col: '#10b981', rot: -0.5 },
+    { x: -72,  y: 95,  col: '#8b5cf6', rot: 0.8 },
+    { x: 76,   y: 92,  col: '#f97316', rot: -0.3 },
+    { x: -158, y: -12, col: '#ec4899', rot: -0.7 },
+    { x: -64,  y: 12,  col: '#06b6d4', rot: 0.2 },
+    { x: 58,   y: 16,  col: '#ef4444', rot: -0.6 },
+    { x: 156,  y: -16, col: '#eab308', rot: 0.5 },
+    { x: -112, y: -82, col: '#10b981', rot: 0.9 },
+    { x: -12,  y: -68, col: '#2563eb', rot: -0.4 },
+    { x: 98,   y: -78, col: '#8b5cf6', rot: 0.3 },
+    { x: -45,  y: -142, col: '#f97316', rot: -0.8 },
+    { x: 52,   y: -138, col: '#ec4899', rot: 0.6 },
+    { x: 0,    y: 112, col: '#f59e0b', rot: 0.1, isGold: true },
+  ];
+
+  let SPARKS = [];
+
+  function drawTwoToneCapsule(c, x, y, r, rot, baseCol, isGold = false) {
+    c.save();
+    c.translate(x, y);
+    c.rotate(rot);
+
+    // Drop shadow inside dome
+    c.fillStyle = 'rgba(15, 23, 42, 0.16)';
+    c.beginPath(); c.arc(4, 6, r, 0, Math.PI * 2); c.fill();
+
+    // Top semi-transparent crystal half
+    c.save();
+    c.beginPath(); c.arc(0, 0, r, Math.PI, 0); c.closePath(); c.clip();
+    const tg = c.createRadialGradient(-r * 0.3, -r * 0.4, r * 0.08, 0, 0, r);
+    tg.addColorStop(0, '#ffffff');
+    tg.addColorStop(0.55, isGold ? '#fef3c7' : '#e0f2fe');
+    tg.addColorStop(1, isGold ? '#fde68a' : '#bae6fd');
+    c.fillStyle = tg;
+    c.fillRect(-r, -r, r * 2, r);
+    c.restore();
+
+    // Bottom saturated glossy enamel half
+    c.save();
+    c.beginPath(); c.arc(0, 0, r, 0, Math.PI); c.closePath(); c.clip();
+    const bg = c.createRadialGradient(-r * 0.3, r * 0.2, r * 0.08, 0, 0, r * 1.1);
+    bg.addColorStop(0, isGold ? '#fef08a' : '#ffffff');
+    bg.addColorStop(0.28, isGold ? '#f59e0b' : baseCol);
+    bg.addColorStop(1, isGold ? '#b45309' : '#0f172a');
+    c.fillStyle = bg;
+    c.fillRect(-r, 0, r * 2, r);
+    c.restore();
+
+    // Equatorial seam band + outer outline + glossy specular bean
+    c.strokeStyle = isGold ? '#b45309' : '#1e293b';
+    c.lineWidth = Math.max(2.2, r * 0.065);
+    c.beginPath(); c.moveTo(-r, 0); c.lineTo(r, 0); c.stroke();
+    c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.stroke();
+
+    c.fillStyle = 'rgba(255, 255, 255, 0.78)';
+    c.beginPath();
+    c.ellipse(-r * 0.36, -r * 0.42, r * 0.24, r * 0.11, -0.55, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+  }
+
+  function drawDispenserMachine(c, cx, cy, scale, t, hideGold) {
+    c.save();
+    c.translate(cx, cy);
+    c.scale(scale, scale);
+
+    // Ground shadow
+    c.fillStyle = 'rgba(124, 45, 18, 0.18)';
+    c.beginPath(); c.ellipse(0, 392, 260, 44, 0, 0, Math.PI * 2); c.fill();
+
+    // Agitation shake when rotary dial turns (0.16 -> 0.90s)
+    let jiggle = 0;
+    if (t >= 0.16 && t < 0.96) {
+      jiggle = Math.sin(t * 54) * 8 * Math.sin(inv(0.16, 0.96, t) * Math.PI);
+    }
+
+    // 1. Crystal Spherical Glass Globe (y = -115, R = 218)
+    const domeY = -125;
+    const domeR = 218;
+    c.save();
+    c.beginPath(); c.arc(0, domeY, domeR, 0, Math.PI * 2); c.clip();
+    const dg = c.createRadialGradient(-60, domeY - 70, 20, 0, domeY, domeR);
+    dg.addColorStop(0, '#ffffff');
+    dg.addColorStop(0.65, '#f0f9ff');
+    dg.addColorStop(1, '#bae6fd');
+    c.fillStyle = dg;
+    c.fillRect(-domeR, domeY - domeR, domeR * 2, domeR * 2);
+
+    // 14 Colorful 3D Capsules tumbling inside the glass globe!
+    CAPS_DATA.forEach((cap, idx) => {
+      if (hideGold && cap.isGold) return;
+      const dx = Math.sin(t * 28 + idx * 1.7) * jiggle * 1.2;
+      const dy = Math.abs(Math.cos(t * 31 + idx * 2.1)) * -Math.abs(jiggle) * 1.4;
+      const dr = cap.rot + Math.sin(t * 24 + idx) * (jiggle * 0.025);
+      drawTwoToneCapsule(c, cap.x + dx, domeY + cap.y + dy, cap.isGold ? 50 : 44, dr, cap.col, cap.isGold);
+    });
+
+    // Curved specular glass dome highlights OVER capsules!
+    c.strokeStyle = 'rgba(255, 255, 255, 0.82)';
+    c.lineWidth = 16;
+    c.lineCap = 'round';
+    c.beginPath(); c.arc(0, domeY, domeR - 24, Math.PI * 1.08, Math.PI * 1.42); c.stroke();
+    c.lineWidth = 8;
+    c.beginPath(); c.arc(0, domeY, domeR - 24, Math.PI * 1.50, Math.PI * 1.56); c.stroke();
+    c.restore();
+
+    // Glass dome dark outline + Chrome Top Cap & Finial Knob
+    c.strokeStyle = '#1e293b'; c.lineWidth = 6;
+    c.beginPath(); c.arc(0, domeY, domeR, 0, Math.PI * 2); c.stroke();
+
+    const capG = c.createLinearGradient(-130, 0, 130, 0);
+    capG.addColorStop(0, '#f8fafc'); capG.addColorStop(0.5, '#94a3b8'); capG.addColorStop(1, '#475569');
+    c.fillStyle = capG;
+    c.fill(K.roundRectPath(-122, domeY - domeR - 22, 244, 34, 16));
+    c.strokeStyle = '#1e293b'; c.lineWidth = 5;
+    c.stroke(K.roundRectPath(-122, domeY - domeR - 22, 244, 34, 16));
+    c.fillStyle = '#ef4444';
+    c.beginPath(); c.arc(0, domeY - domeR - 36, 22, 0, Math.PI * 2); c.fill(); c.stroke();
+
+    // 2. Trapezoidal Glossy Coral-Red Enamel Dispenser Body (y = 52 .. 375)
+    c.beginPath();
+    c.moveTo(-178, 54);
+    c.lineTo(178, 54);
+    c.lineTo(222, 372);
+    c.lineTo(-222, 372);
+    c.closePath();
+    const bodyG = c.createLinearGradient(-220, 54, 220, 372);
+    bodyG.addColorStop(0, '#f87171');
+    bodyG.addColorStop(0.32, '#ef4444');
+    bodyG.addColorStop(0.82, '#dc2626');
+    bodyG.addColorStop(1, '#991b1b');
+    c.fillStyle = bodyG;
+    c.fill();
+    c.strokeStyle = '#1e293b'; c.lineWidth = 6; c.lineJoin = 'round'; c.stroke();
+
+    // Chrome waist collar + chrome base plinth
+    c.fillStyle = capG;
+    c.fill(K.roundRectPath(-192, 42, 384, 30, 14));
+    c.stroke(K.roundRectPath(-192, 42, 384, 30, 14));
+    c.fill(K.roundRectPath(-238, 358, 476, 36, 16));
+    c.stroke(K.roundRectPath(-238, 358, 476, 36, 16));
+
+    // Brass nameplate
+    c.fillStyle = '#fef3c7';
+    c.fill(K.roundRectPath(-148, 86, 296, 32, 10));
+    c.strokeStyle = '#b45309'; c.lineWidth = 2.5;
+    c.stroke(K.roundRectPath(-148, 86, 296, 32, 10));
+    c.fillStyle = '#78350f';
+    c.font = `900 13px ${K.FONT_MONO}`;
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(C.plateText, 0, 103);
+
+    // 3. Central 3D Knurled Chrome Rotary Dial (2 crisp 180-deg clicks!)
+    const turn1 = E.outBack(inv(0.16, 0.50, t), 1.25);
+    const turn2 = E.outBack(inv(0.54, 0.88, t), 1.25);
+    const dialAng = (turn1 + turn2) * Math.PI;
+
+    c.save();
+    c.translate(0, 194);
+    c.fillStyle = '#e2e8f0';
+    c.beginPath(); c.arc(0, 0, 62, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#1e293b'; c.lineWidth = 5; c.stroke();
+    c.fillStyle = '#94a3b8';
+    c.beginPath(); c.arc(0, 0, 46, 0, Math.PI * 2); c.fill(); c.stroke();
+
+    // Rotating raised chrome bar handle!
+    c.rotate(dialAng);
+    c.fillStyle = '#ffffff';
+    c.fill(K.roundRectPath(-54, -14, 108, 28, 12));
+    c.strokeStyle = '#1e293b'; c.lineWidth = 4.5;
+    c.stroke(K.roundRectPath(-54, -14, 108, 28, 12));
+    c.restore();
+
+    // 4. Bottom Chrome Exit Chute + Swinging Flap Door!
+    const flapLift = t >= 0.88 && t < 1.35 ? Math.sin(inv(0.88, 1.35, t) * Math.PI) : 0;
+    c.fillStyle = '#0f172a';
+    c.fill(K.roundRectPath(-68, 274, 136, 76, 16));
+    c.strokeStyle = '#e2e8f0'; c.lineWidth = 5;
+    c.stroke(K.roundRectPath(-68, 274, 136, 76, 16));
+
+    // Chrome swinging chute door foreshortens upward when capsule ejects!
+    c.fillStyle = '#cbd5e1';
+    const fh = 64 * (1 - flapLift * 0.72);
+    c.fill(K.roundRectPath(-60, 280, 120, fh, 10));
+    c.strokeStyle = '#1e293b'; c.lineWidth = 3;
+    c.stroke(K.roundRectPath(-60, 280, 120, fh, 10));
+
+    c.restore();
+  }
+
+  function drawOpeningHeroCapsule(c, cx, cy, R, openU, t) {
+    c.save();
+    c.translate(cx, cy);
+
+    // Grounded ambient shadow
+    c.fillStyle = 'rgba(120, 53, 15, 0.16)';
+    c.beginPath();
+    c.ellipse(0, R + 48, R * (1.1 + openU * 0.9), 28, 0, 0, Math.PI * 2);
+    c.fill();
+
+    // Golden volumetric rays + trophy badge emerging from between the 2 opening shells!
+    if (openU > 0.02) {
+      c.save();
+      c.globalAlpha = clamp(openU * 1.3, 0, 1);
+      const rg = c.createRadialGradient(0, -18, 10, 0, -18, R * 2.1);
+      rg.addColorStop(0, 'rgba(254, 240, 138, 0.95)');
+      rg.addColorStop(0.5, 'rgba(251, 191, 36, 0.35)');
+      rg.addColorStop(1, 'rgba(251, 191, 36, 0)');
+      c.fillStyle = rg;
+      c.beginPath(); c.arc(0, -18, R * 2.1, 0, Math.PI * 2); c.fill();
+
+      // Floating 3D Embossed Gold Crown / Spark Medallion at center!
+      const bob = Math.sin(t * 4.5) * 8;
+      const badgeScale = E.outBack(openU, 1.45);
+      c.translate(0, -18 + bob);
+      c.scale(badgeScale, badgeScale);
+
+      const mg = c.createLinearGradient(-85, -85, 85, 85);
+      mg.addColorStop(0, '#fef08a');
+      mg.addColorStop(0.45, '#f59e0b');
+      mg.addColorStop(1, '#b45309');
+      c.fillStyle = mg;
+      c.beginPath(); c.arc(0, 0, R * 0.74, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = '#1e293b'; c.lineWidth = 6; c.stroke();
+
+      c.strokeStyle = '#fef3c7'; c.lineWidth = 3;
+      c.beginPath(); c.arc(0, 0, R * 0.60, 0, Math.PI * 2); c.stroke();
+
+      c.fillStyle = '#1e293b';
+      c.font = `900 ${Math.round(R * 0.44)}px ${K.FONT_SANS}`;
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(C.badgeWord, 0, 4);
+      c.restore();
+    }
+
+    const sepX = openU * R * 1.28;
+    const tilt = openU * 0.58;
+
+    // LEFT SHELL (24K Gold Enamel Hemisphere + 3D Hollow Rim!)
+    c.save();
+    c.translate(-sepX, openU * 18);
+    c.rotate(-tilt);
+    c.beginPath(); c.arc(0, 0, R, Math.PI * 0.5, Math.PI * 1.5); c.closePath();
+    const lg = c.createRadialGradient(-R * 0.35, -R * 0.35, R * 0.08, 0, 0, R);
+    lg.addColorStop(0, '#fef08a');
+    lg.addColorStop(0.42, '#f59e0b');
+    lg.addColorStop(1, '#b45309');
+    c.fillStyle = lg; c.fill();
+    c.strokeStyle = '#1e293b'; c.lineWidth = 6; c.stroke();
+
+    // 3D Concave Inner Rim Ellipse when open!
+    if (openU > 0.05) {
+      c.fillStyle = '#78350f';
+      c.beginPath(); c.ellipse(0, 0, R * 0.28 * openU, R, 0, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = '#fde68a'; c.lineWidth = 4; c.stroke();
+    }
+    c.restore();
+
+    // RIGHT SHELL (Translucent Crystal-Blue Glass Hemisphere + 3D Rim!)
+    c.save();
+    c.translate(sepX, openU * 18);
+    c.rotate(tilt);
+    c.beginPath(); c.arc(0, 0, R, -Math.PI * 0.5, Math.PI * 0.5); c.closePath();
+    const rg2 = c.createRadialGradient(R * 0.25, -R * 0.35, R * 0.08, 0, 0, R);
+    rg2.addColorStop(0, '#ffffff');
+    rg2.addColorStop(0.55, 'rgba(224, 242, 254, 0.92)');
+    rg2.addColorStop(1, 'rgba(125, 211, 252, 0.88)');
+    c.fillStyle = rg2; c.fill();
+    c.strokeStyle = '#1e293b'; c.lineWidth = 6; c.stroke();
+
+    if (openU > 0.05) {
+      c.fillStyle = '#e0f2fe';
+      c.beginPath(); c.ellipse(0, 0, R * 0.28 * openU, R, 0, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = '#38bdf8'; c.lineWidth = 4; c.stroke();
+    }
+    c.restore();
+
+    c.restore();
+  }
+
+  Cine.scene({
+    title: '24 · 复古玻璃扭蛋机',
+    duration: 6,
+    fps: 30,
+    fonts: [`900 142px ${K.FONT_SANS}`, `900 58px ${K.FONT_SANS}`, `800 22px ${K.FONT_MONO}`],
+    cues: [
+      { t: 0.18, sfx: 'lever_pull', gain: 0.88, pan: 0 },
+      { t: 0.56, sfx: 'lever_pull', gain: 0.90, pan: 0 },
+      { t: 0.92, sfx: 'ceramic_drop', gain: 0.92, pan: 0 },
+      { t: 1.24, sfx: 'clay_hop', gain: 0.84, pan: 0 },
+      { t: 1.68, sfx: 'capsule_pop', gain: 0.96, pan: 0 },
+      { t: 1.74, sfx: 'star_chime', gain: 0.86, pan: 0.12 },
+      { t: 2.98, sfx: 'whoosh_up', gain: 0.78, pan: 0 },
+      { t: 3.58, sfx: 'orb_land', gain: 0.84, pan: -0.25 },
+    ],
+    setup() {
+      let s = 2808;
+      const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+      const cols = ['#ef4444', '#f59e0b', '#2563eb', '#10b981', '#ec4899'];
+      SPARKS = [];
+      for (let i = 0; i < 28; i++) {
+        const a = (i / 28) * Math.PI * 2 + (rnd() - 0.5) * 0.2;
+        const spd = 420 + rnd() * 520;
+        SPARKS.push({
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd - 140,
+          r: 10 + rnd() * 12,
+          col: cols[i % cols.length],
+        });
+      }
+    },
+    render(t) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      const heroMoveU = E.inOutCubic(inv(2.92, 3.48, t));
+      const tyAlpha = E.outCubic(inv(3.32, 3.76, t));
+
+      // 1. Bright Sunlit Coral-Apricot Studio Backdrop + Decorative Polka/Sunburst Accents
+      const bg = ctx.createRadialGradient(960, 500, 80, 960, 540, 1200);
+      bg.addColorStop(0, '#ffffff');
+      bg.addColorStop(0.58, '#fff7ed');
+      bg.addColorStop(1, '#fed7aa');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Bold Coral & Amber Studio Border Frame
+      ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 6;
+      ctx.stroke(K.roundRectPath(44, 40, W - 88, H - 80, 32));
+      ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 2.5;
+      ctx.stroke(K.roundRectPath(60, 56, W - 120, H - 112, 24));
+
+      // 2. Dispenser Machine (0.0 -> 1.62s: active center -> recedes cleanly upward AFTER capsule drops out of bottom chute!)
+      const machExit = E.inOutCubic(inv(1.16, 1.58, t));
+      if (machExit < 0.995) {
+        ctx.save();
+        ctx.globalAlpha = 1 - machExit;
+        const my = lerp(485, 190, machExit);
+        const ms = lerp(0.98, 0.64, machExit);
+        drawDispenserMachine(ctx, 960, my, ms, t, t >= 0.90);
+        ctx.restore();
+      }
+
+      // 3. Ejected 24K Gold & Crystal Capsule: Drops DOWN out of chute (0.90 -> 1.18s) -> Zooms to center (1.18 -> 1.62s) -> Opens in 3D!
+      if (t >= 0.90) {
+        let capX = lerp(960, 470, heroMoveU);
+        let capY = 530;
+        let capR = lerp(138, 112, heroMoveU);
+
+        if (t < 1.18) {
+          const d1 = E.outBounce ? E.outBounce(inv(0.90, 1.18, t)) : E.outQuart(inv(0.90, 1.18, t));
+          capY = lerp(780, 905, d1);
+          capR = lerp(46, 62, d1);
+        } else if (t < 1.64) {
+          const zU = E.inOutCubic(inv(1.18, 1.64, t));
+          capY = lerp(905, 530, zU);
+          capR = lerp(62, 138, E.outBack(zU, 1.2));
+        }
+
+        const openU = E.outBack(inv(1.68, 2.28, t), 1.22);
+
+        // Confetti burst when capsule pops open at 1.68s!
+        if (t >= 1.68 && t < 2.85) {
+          const dt = t - 1.68;
+          ctx.save();
+          ctx.globalAlpha = clamp(1 - dt / 1.15, 0, 1);
+          for (const sp of SPARKS) {
+            const sx = capX + sp.vx * dt;
+            const sy = capY + sp.vy * dt + 0.5 * 980 * dt * dt;
+            ctx.fillStyle = sp.col;
+            ctx.beginPath(); ctx.arc(sx, sy, sp.r, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 2.5; ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        drawOpeningHeroCapsule(ctx, capX, capY, capR, openU, t);
+
+        // Callout pill right after capsule pops open (1.76 -> 2.88s)
+        if (t >= 1.76 && t < 2.90) {
+          const fade = Math.min(inv(1.76, 1.92, t), 1 - inv(2.72, 2.90, t));
+          ctx.save();
+          ctx.globalAlpha = fade;
+          ctx.translate(960, 845);
+          ctx.font = `900 32px ${K.FONT_SANS}`;
+          const bw = ctx.measureText(C.popTag).width + 88;
+          ctx.fillStyle = '#1e293b';
+          ctx.fill(K.roundRectPath(-bw / 2, -34, bw, 68, 34));
+          ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 3.5;
+          ctx.stroke(K.roundRectPath(-bw / 2, -34, bw, 68, 34));
+          ctx.fillStyle = '#fef08a';
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText(C.popTag, 0, 2);
+          ctx.restore();
+        }
+      }
+
+      // 4. Act 4 Hero Showcase Typography on the Right (3.32 -> 6.00s)
+      if (tyAlpha > 0.01) {
+        const rx = 875;
+        const slide = (1 - E.outExpo(inv(3.32, 3.88, t))) * 68;
+        ctx.save();
+        ctx.globalAlpha = tyAlpha;
+
+        ctx.fillStyle = '#ef4444';
+        ctx.fill(K.roundRectPath(rx + slide, 314, 420, 48, 24));
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `900 21px ${K.FONT_SANS}`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(C.kicker, rx + slide + 210, 339);
+
+        ctx.font = `900 142px ${K.FONT_SANS}`;
+        ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.16)';
+        ctx.fillText(C.title, rx + slide + 8, 536);
+        ctx.fillStyle = '#1e293b';
+        ctx.fillText(C.title, rx + slide, 528);
+
+        // Colorful capsule dot divider
+        ['#ef4444', '#f59e0b', '#10b981', '#2563eb', '#8b5cf6'].forEach((col, i) => {
+          ctx.fillStyle = col;
+          ctx.fill(K.roundRectPath(rx + slide + i * 146, 566, 130, 15, 7));
+        });
+
+        ctx.font = `800 34px ${K.FONT_SANS}`;
+        const sw = Math.min(920, ctx.measureText(C.sub).width + 84);
+        ctx.fillStyle = '#1e293b';
+        ctx.fill(K.roundRectPath(rx + slide, 624, sw, 68, 18));
+        ctx.fillStyle = '#fef08a';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(C.sub, rx + slide + sw * 0.5, 659);
+        ctx.restore();
+      }
+
+      if (!Cine.NOLABEL && C.brand) {
+        ctx.save();
+        ctx.globalAlpha = 0.55;
+        ctx.fillStyle = '#7c2d12';
+        ctx.font = `700 13px ${K.FONT_MONO}`;
+        K.drawTrackingText(ctx, C.brand, W - 82, H - 74, 1.5, 'right');
+        ctx.restore();
+      }
+    },
+  });
+})();
+</script>
+</body>
+</html>

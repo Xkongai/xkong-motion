@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>23 · 火漆金印封缄 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, inv, win, E, spring } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    envCorner: 'ROYAL CURATION // SPECIAL DISPATCH',
+    waxMotif: '严选',
+    stampCallout: '火漆亲封 · 严选出品',
+    kicker: 'CURATED ARCHIVE · 深度手札',
+    title: '严选档案馆',
+    sub: '只交付经得起时间推敲的好内容',
+    brand: '',
+  });
+
+  const stage = Cine.makeStage('#f6f0e2');
+  const { ctx } = Cine.canvas2d(stage, 1);
+
+  const T_POUR = 0.22;
+  const T_STAMP_HIT = 1.14;
+  const T_STAMP_LIFT = 1.78;
+  const T_OPEN0 = 2.68;
+  const T_OPEN1 = 3.56;
+
+  let WAX_LOBES = [];
+
+  function drawWaxSeal(c, cx, cy, baseR, isStamped, pressSquash = 0) {
+    if (baseR <= 2) return;
+    c.save();
+    c.translate(cx, cy);
+    const r = baseR * (1 + pressSquash * 0.12);
+
+    // Organic molten wax wavy outer puddle!
+    const traceOuter = (ox, oy, scale = 1) => {
+      c.beginPath();
+      const N = 64;
+      for (let i = 0; i <= N; i++) {
+        const a = (i / N) * Math.PI * 2;
+        let wave = 1.0;
+        for (const lb of WAX_LOBES) {
+          wave += lb.amp * Math.sin(a * lb.freq + lb.ph);
+        }
+        const rr = r * wave * scale;
+        const px = ox + Math.cos(a) * rr;
+        const py = oy + Math.sin(a) * rr;
+        if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
+      }
+      c.closePath();
+    };
+
+    // Soft cast shadow onto vellum paper
+    traceOuter(8, 12, 1.02);
+    c.fillStyle = 'rgba(28, 25, 23, 0.30)';
+    c.fill();
+
+    // Glossy 3D ruby-crimson molten wax body
+    traceOuter(0, 0, 1.0);
+    const wg = c.createRadialGradient(-r * 0.28, -r * 0.32, r * 0.08, 0, 0, r * 1.15);
+    wg.addColorStop(0.0, '#ff4d5e');
+    wg.addColorStop(0.38, '#dc2626');
+    wg.addColorStop(0.78, '#991b1b');
+    wg.addColorStop(1.0, '#450a0a');
+    c.fillStyle = wg;
+    c.fill();
+
+    // Liquid wax rim highlight
+    c.strokeStyle = 'rgba(255, 200, 200, 0.42)';
+    c.lineWidth = 3;
+    c.stroke();
+
+    if (!isStamped) {
+      // Unstamped glossy liquid dome specular crescent
+      c.fillStyle = 'rgba(255, 255, 255, 0.58)';
+      c.beginPath();
+      c.ellipse(-r * 0.28, -r * 0.32, r * 0.28, r * 0.12, -0.55, 0, Math.PI * 2);
+      c.fill();
+    } else {
+      // Stamped 3D Embossed Recessed Cavity + Raised 24K Gold-Dusted Relief Ring & Motif!
+      const innerR = r * 0.70;
+
+      // Raised outer wax cushion ring bevel
+      c.strokeStyle = '#fca5a5';
+      c.lineWidth = 5;
+      c.beginPath(); c.arc(-2, -2, innerR + 10, Math.PI * 0.8, Math.PI * 1.85); c.stroke();
+
+      // Recessed dark-ruby stamped well
+      const wellG = c.createRadialGradient(8, 8, 4, 0, 0, innerR);
+      wellG.addColorStop(0, '#b91c1c');
+      wellG.addColorStop(0.8, '#7f1d1d');
+      wellG.addColorStop(1, '#450a0a');
+      c.fillStyle = wellG;
+      c.beginPath(); c.arc(0, 0, innerR, 0, Math.PI * 2); c.fill();
+
+      // Gilded gold-powder relief ring & 8-point star filigree + embossed Chinese seal characters!
+      c.strokeStyle = '#fde047';
+      c.lineWidth = 4;
+      c.beginPath(); c.arc(0, 0, innerR - 12, 0, Math.PI * 2); c.stroke();
+
+      c.setLineDash([8, 8]);
+      c.lineWidth = 2.5;
+      c.beginPath(); c.arc(0, 0, innerR - 24, 0, Math.PI * 2); c.stroke();
+      c.setLineDash([]);
+
+      c.fillStyle = 'rgba(69, 10, 10, 0.65)';
+      c.font = `900 ${Math.round(innerR * 0.68)}px ${K.FONT_SANS}`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(C.waxMotif, 3, 5);
+
+      c.fillStyle = '#fde68a';
+      c.fillText(C.waxMotif, 0, 2);
+    }
+
+    c.restore();
+  }
+
+  function drawBrassStampHandle(c, cx, cy, liftZ) {
+    // liftZ: 0 = pressed flush onto wax (scale 1.0), 1 = high above camera (scale 2.1, off-screen/faded)
+    if (liftZ >= 0.99) return;
+    const sc = lerp(1.0, 2.1, liftZ);
+    const yShift = -liftZ * 620;
+    const alpha = clamp(1 - inv(0.68, 0.98, liftZ), 0, 1);
+
+    c.save();
+    c.globalAlpha = alpha;
+    c.translate(cx, cy + yShift);
+    c.scale(sc, sc);
+
+    // Cast shadow onto wax/envelope as stamp approaches!
+    const shDist = liftZ * 95 + 8;
+    c.fillStyle = `rgba(28, 25, 23, ${0.38 * (1 - liftZ * 0.7)})`;
+    c.beginPath();
+    c.arc(shDist * 0.6, shDist, 148, 0, Math.PI * 2);
+    c.fill();
+
+    // Heavy turned 24K Brushed Brass Cylindrical Die Base
+    const dieG = c.createLinearGradient(-150, -60, 150, 60);
+    dieG.addColorStop(0.0, '#92400e');
+    dieG.addColorStop(0.28, '#fde047');
+    dieG.addColorStop(0.52, '#fffbeb');
+    dieG.addColorStop(0.76, '#d97706');
+    dieG.addColorStop(1.0, '#78350f');
+    c.fillStyle = dieG;
+    c.beginPath(); c.arc(0, 0, 146, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#451a03'; c.lineWidth = 5; c.stroke();
+
+    // Stepped brass collar + Rosewood turned handle knob seen in 2.5D perspective!
+    c.fillStyle = '#fbbf24';
+    c.beginPath(); c.arc(0, -24, 106, 0, Math.PI * 2); c.fill();
+    c.stroke();
+
+    const woodG = c.createRadialGradient(-32, -135, 8, 0, -110, 118);
+    woodG.addColorStop(0, '#b91c1c');
+    woodG.addColorStop(0.45, '#7f1d1d');
+    woodG.addColorStop(1, '#290907');
+    c.fillStyle = woodG;
+    c.beginPath(); c.arc(0, -110, 96, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#1c1917'; c.lineWidth = 4; c.stroke();
+
+    // Specular highlight on rosewood dome
+    c.fillStyle = 'rgba(255,255,255,0.42)';
+    c.beginPath();
+    c.ellipse(-28, -138, 32, 14, -0.45, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+  }
+
+  function renderLetterheadInside(c, t) {
+    // Rich Gilded Ivory Cotton Letterhead revealed when the 4 envelope flaps open outward!
+    const bg = c.createRadialGradient(960, 540, 80, 960, 540, 1180);
+    bg.addColorStop(0, '#fffdf9');
+    bg.addColorStop(0.7, '#f7f1e3');
+    bg.addColorStop(1, '#e7dec8');
+    c.fillStyle = bg;
+    c.fillRect(0, 0, W, H);
+
+    // Ornate double crimson & 24K gold foil border frame with corner flourishes
+    c.strokeStyle = '#991b1b';
+    c.lineWidth = 6;
+    c.stroke(K.roundRectPath(64, 64, W - 128, H - 128, 18));
+    c.strokeStyle = '#d97706';
+    c.lineWidth = 2.5;
+    c.stroke(K.roundRectPath(80, 80, W - 160, H - 160, 12));
+
+    // Corner gold diamonds
+    [[96, 96], [W - 96, 96], [96, H - 96], [W - 96, H - 96]].forEach(([cx, cy]) => {
+      c.fillStyle = '#d97706';
+      c.beginPath();
+      c.moveTo(cx, cy - 12); c.lineTo(cx + 12, cy); c.lineTo(cx, cy + 12); c.lineTo(cx - 12, cy);
+      c.closePath(); c.fill();
+    });
+
+    const pText = E.outQuart(inv(T_OPEN0 + 0.54, T_OPEN1 + 0.34, t));
+    if (pText > 0.01) {
+      c.save();
+      c.globalAlpha = pText;
+      const dy = lerp(34, 0, pText);
+
+      c.fillStyle = '#b91c1c';
+      c.font = `900 24px ${K.FONT_MONO}`;
+      K.drawTrackingText(c, C.kicker, 960, 488 + dy, 4.5, 'center');
+
+      const titleSz = K.fitTextSize(c, C.title, 1460, 144, 900, K.FONT_SANS, 64);
+      c.font = `900 ${titleSz}px ${K.FONT_SANS}`;
+      c.textAlign = 'center';
+      c.fillStyle = 'rgba(185, 28, 28, 0.14)';
+      c.fillText(C.title, 968, 634 + dy);
+      c.fillStyle = '#1c1917';
+      c.fillText(C.title, 960, 626 + dy);
+
+      // Gold foil divider rule
+      c.fillStyle = '#d97706';
+      c.fillRect(960 - 240, 666 + dy, 480, 4);
+
+      c.font = `800 34px ${K.FONT_SANS}`;
+      const sw = c.measureText(C.sub).width + 92;
+      c.fillStyle = '#991b1b';
+      c.fill(K.roundRectPath(960 - sw / 2, 704 + dy, sw, 66, 33));
+      c.strokeStyle = '#fbbf24'; c.lineWidth = 3;
+      c.stroke(K.roundRectPath(960 - sw / 2, 704 + dy, sw, 66, 33));
+      c.fillStyle = '#fef3c7';
+      K.drawTrackingText(c, C.sub, 960, 748 + dy, 2.0, 'center');
+      c.restore();
+    }
+  }
+
+  function renderEnvelopeFlaps(c, openU) {
+    // 4 Luxury Vellum Envelope Flaps (Left, Right, Bottom, Top) folding shut at start and sweeping open in Act 3!
+    const offL = -openU * 1120;
+    const offR = openU * 1120;
+    const offB = openU * 760;
+    const offT = -openU * 780;
+
+    const drawFlap = (pts, fillHex, dx, dy) => {
+      c.save();
+      c.translate(dx, dy);
+      c.shadowColor = 'rgba(28, 25, 23, 0.24)';
+      c.shadowBlur = 28;
+      c.shadowOffsetY = 8;
+      c.beginPath();
+      pts.forEach((p, idx) => (idx === 0 ? c.moveTo(p[0], p[1]) : c.lineTo(p[0], p[1])));
+      c.closePath();
+      c.fillStyle = fillHex;
+      c.fill();
+      c.shadowColor = 'transparent';
+      c.strokeStyle = '#d6cab2';
+      c.lineWidth = 3;
+      c.stroke();
+
+      // Gold foil inner piping along envelope flap edge
+      c.strokeStyle = 'rgba(217, 119, 6, 0.55)';
+      c.lineWidth = 2;
+      c.stroke();
+      c.restore();
+    };
+
+    // Left & Right side flaps
+    drawFlap([[0, 0], [1040, 540], [0, H]], '#efe7d4', offL, 0);
+    drawFlap([[W, 0], [880, 540], [W, H]], '#ece3ce', offR, 0);
+
+    // Bottom flap
+    drawFlap([[0, H], [960, 460], [W, H]], '#f5eedf', 0, offB);
+
+    // Horizontal Crimson- & Gold-Edged Silk Ribbon across envelope!
+    if (openU < 0.85) {
+      c.save();
+      c.globalAlpha = 1 - openU * 1.15;
+      c.fillStyle = '#991b1b';
+      c.fillRect(0, 512, W, 56);
+      c.fillStyle = '#fbbf24';
+      c.fillRect(0, 516, W, 4);
+      c.fillRect(0, 560, W, 4);
+      c.restore();
+    }
+
+    // Top pointed royal envelope flap
+    drawFlap([[0, 0], [W, 0], [960, 610]], '#faf5e8', 0, offT);
+
+    if (openU < 0.2) {
+      c.save();
+      c.globalAlpha = 1 - openU * 5;
+      c.fillStyle = '#78716c';
+      c.font = `800 20px ${K.FONT_MONO}`;
+      c.textAlign = 'left';
+      c.fillText(C.envCorner, 56, 54);
+      c.restore();
+    }
+  }
+
+  Cine.scene({
+    title: '23 · 火漆金印封缄',
+    duration: 6,
+    fps: 30,
+    fonts: [`900 144px ${K.FONT_SANS}`, `900 72px ${K.FONT_SANS}`, `800 24px ${K.FONT_MONO}`],
+    cues: [
+      { t: 0.22, sfx: 'clay_plop', gain: 0.78, pan: 0 },
+      { t: 1.14, sfx: 'wax_stamp_thud', gain: 0.96, pan: 0 },
+      { t: 1.78, sfx: 'metal_latch', gain: 0.72, pan: 0 },
+      { t: 2.68, sfx: 'paper_curl', gain: 0.86, pan: 0 },
+      { t: 3.45, sfx: 'star_chime', gain: 0.78, pan: 0 },
+    ],
+    setup() {
+      WAX_LOBES = [
+        { freq: 5, amp: 0.065, ph: 0.4 },
+        { freq: 8, amp: 0.042, ph: 1.9 },
+        { freq: 11, amp: 0.025, ph: 3.1 },
+      ];
+    },
+    render(t) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      // Micro table thud shake when heavy brass stamp hits at T_STAMP_HIT!
+      let sy = 0;
+      const dHit = t - T_STAMP_HIT;
+      if (dHit >= 0 && dHit < 0.24) {
+        sy = 12 * Math.exp(-dHit * 20) * Math.cos(dHit * 75);
+      }
+
+      ctx.save();
+      ctx.translate(0, sy);
+
+      const openU = E.inOutQuart(inv(T_OPEN0, T_OPEN1, t));
+
+      if (openU > 0.005) {
+        renderLetterheadInside(ctx, t);
+      }
+      if (openU < 0.995) {
+        renderEnvelopeFlaps(ctx, openU);
+      }
+
+      // Molten Crimson Wax Puddle -> Stamped Embossed Seal -> Glides up to (960, 278) as Royal Letterhead Crest!
+      if (t >= T_POUR) {
+        const pourU = E.outQuart(inv(T_POUR, 0.86, t));
+        const isStamped = t >= T_STAMP_HIT;
+        const squash = t >= T_STAMP_HIT ? E.outCubic(inv(T_STAMP_HIT, T_STAMP_HIT + 0.14, t)) : 0;
+
+        const sealY = lerp(540, 275, openU);
+        const sealR = lerp(172 * pourU, 118, openU);
+
+        // Golden shimmer shockwave when stamp lifts to unveil the embossed seal!
+        if (t >= T_STAMP_LIFT && t < T_STAMP_LIFT + 0.65) {
+          const rk = inv(T_STAMP_LIFT, T_STAMP_LIFT + 0.65, t);
+          ctx.strokeStyle = `rgba(217, 119, 6, ${0.85 * (1 - rk)})`;
+          ctx.lineWidth = 6 * (1 - rk) + 1;
+          ctx.beginPath();
+          ctx.arc(960, 540, 160 + E.outCubic(rk) * 320, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        drawWaxSeal(ctx, 960, sealY, sealR, isStamped, squash * (1 - openU));
+
+        // Callout pill right after stamp lifts (1.82 -> 2.65s)
+        if (t >= T_STAMP_LIFT + 0.04 && openU < 0.4) {
+          const cp = spring(t - T_STAMP_LIFT, { k: 280, c: 16 }) * (1 - openU * 2.5);
+          if (cp > 0.02) {
+            ctx.save();
+            ctx.globalAlpha = clamp(cp, 0, 1);
+            ctx.translate(960, 815);
+            ctx.font = `900 38px ${K.FONT_SANS}`;
+            const bw = ctx.measureText(C.stampCallout).width + 88;
+            ctx.fillStyle = '#1c1917';
+            ctx.fill(K.roundRectPath(-bw / 2, -36, bw, 72, 36));
+            ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 3;
+            ctx.stroke(K.roundRectPath(-bw / 2, -36, bw, 72, 36));
+            ctx.fillStyle = '#fde68a';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(C.stampCallout, 0, 3);
+            ctx.restore();
+          }
+        }
+      }
+
+      // Heavy 24K Brass Signet Stamp Plunging (0.80 -> 1.14s), Pressing (1.14 -> 1.68s), Lifting cleanly off-screen (1.68 -> 2.04s)!
+      if (t >= 0.80 && t < 2.05) {
+        let liftZ = 1;
+        if (t < T_STAMP_HIT) {
+          liftZ = 1 - E.inQuart(inv(0.80, T_STAMP_HIT, t));
+        } else if (t < 1.68) {
+          liftZ = 0;
+        } else {
+          liftZ = E.inOutCubic(inv(1.68, 2.05, t));
+        }
+        drawBrassStampHandle(ctx, 960, 540, liftZ);
+      }
+
+      ctx.restore();
+
+      if (!Cine.NOLABEL && C.brand) {
+        ctx.save();
+        ctx.globalAlpha = 0.55;
+        ctx.fillStyle = '#44403c';
+        ctx.font = `700 13px ${K.FONT_MONO}`;
+        K.drawTrackingText(ctx, C.brand, W - 88, H - 86, 1.5, 'right');
+        ctx.restore();
+      }
+    },
+  });
+})();
+</script>
+</body>
+</html>

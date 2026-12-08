@@ -1,0 +1,30 @@
+name: Validate Repository & Skill
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Run repository integrity, determinism & zero-watermark checks
+        run: node scripts/validate-repo.js
+
+      - name: Verify preflight CLI exits properly on valid & overflow inputs
+        run: |
+          node scripts/preflight.js 06 --set title="大道至简" seal="悟道"
+          ! node scripts/preflight.js 06 --set seal="这是一个明显超长的印章测试"
+
+      - name: Verify shell pre-flight script syntax
+        run: bash -n scripts/check_env.sh

@@ -1,0 +1,24 @@
+{
+  "id": "16",
+  "slug": "live-code",
+  "name": "代码自绘跃迁",
+  "nameEn": "Split-Studio Live Code & Portal Dive",
+  "category": "AI 编程 / 开发工具 / 技术科普",
+  "description": "双栏工程台左侧流式写码、右侧实时渲染星环金球，深钴蓝冲击波反转全局后金球跨窗弹跳压弯代码，直穿球心跃入工程海报。",
+  "tags": [
+    "双栏自绘",
+    "跨窗弹跳",
+    "穿球转场"
+  ],
+  "palette": [
+    "#153470",
+    "#f59e0b",
+    "#38bdf8",
+    "#f6f2e8"
+  ],
+  "duration": 6,
+  "fps": 30,
+  "mb": 3,
+  "shutter": 0.5,
+  "audioProfile": "livecode"
+}

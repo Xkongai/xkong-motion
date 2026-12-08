@@ -1,0 +1,24 @@
+{
+  "id": "13",
+  "slug": "isometric-city",
+  "name": "2.5D 悬浮立体微缩城",
+  "nameEn": "Isometric 2.5D Microcity",
+  "category": "商业模式 / 供应链科普",
+  "description": "悬浮立体岛屿上楼宇拔地而起、穿梭车流不息，暮色降临点亮满城灯火。",
+  "tags": [
+    "2.5D 沙盘",
+    "昼夜流转",
+    "立体枢纽"
+  ],
+  "palette": [
+    "#0f172a",
+    "#38bdf8",
+    "#f59e0b",
+    "#10b981"
+  ],
+  "duration": 10,
+  "fps": 30,
+  "mb": 2,
+  "shutter": 0.45,
+  "audioProfile": "isometric"
+}

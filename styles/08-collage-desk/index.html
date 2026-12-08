@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <title>08 · 手作撕纸拼贴桌面 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/gl.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, inv, smoothstep, win, E, spring, rng, noise1D, hash1, stepTime } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    kicker: 'HANDCRAFTED ZINE · 08',
+    title: '好故事自己会发光',
+    sub: '撕纸纤维 · 半调网点 · 12帧定格拼贴剧场',
+    stamp: '一镜到底',
+    tapeText: 'MOTION · VOL.01',
+    brand: '',
+  });
+
+  Cine.shaderHandlesJitter = true;
+  const stage = Cine.makeStage('#6b4f34');
+  const { gl, width: PW, height: PH } = CineGL.createContext(stage, 0);
+
+  // Offscreen Albedo + Property (R=height 0..1, G=gloss 0..1, B=tooth 0..1) buffers
+  const ALB = document.createElement('canvas');
+  ALB.width = PW; ALB.height = PH;
+  const PRP = document.createElement('canvas');
+  PRP.width = PW; PRP.height = PH;
+  const ga = ALB.getContext('2d', { willReadFrequently: true });
+  const gp = PRP.getContext('2d', { willReadFrequently: true });
+  const KSCALE = PW / 1920;
+
+  const SHADE_FRAG = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 fragColor;
+
+uniform sampler2D uAlb;
+uniform sampler2D uPrp;
+uniform vec2 uRes;
+uniform vec2 uJit;
+uniform float uTime;
+uniform vec3 uLdir;
+uniform vec3 uLc;
+uniform vec3 uAc;
+uniform float uGobo;
+uniform vec2 uGobOff;
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+vec2 grad2(vec2 i) {
+  float a = hash12(i) * 6.283185;
+  return vec2(cos(a), sin(a));
+}
+
+float gnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  return mix(
+    mix(dot(grad2(i), f), dot(grad2(i + vec2(1.0, 0.0)), f - vec2(1.0, 0.0)), u.x),
+    mix(dot(grad2(i + vec2(0.0, 1.0)), f - vec2(0.0, 1.0)), dot(grad2(i + vec2(1.0, 1.0)), f - vec2(1.0, 1.0)), u.x),
+    u.y
+  );
+}
+
+const mat2 RA = mat2(0.8, 0.6, -0.6, 0.8);
+const mat2 RB = mat2(0.28, -0.96, 0.96, 0.28);
+
+float fbmL(vec2 p) {
+  float a = 0.5, s = 0.0;
+  for (int i = 0; i < 4; i++) {
+    s += a * gnoise(p);
+    p = RA * p * 2.06 + 1.7;
+    a *= 0.5;
+  }
+  return s;
+}
+
+// Golden-hour window mullion & dappled plant leaf shadows sweeping across desk
+float windowGobo(vec2 d, vec2 L2) {
+  vec2 Ld = normalize(vec2(L2.x, -L2.y));
+  vec2 q = d + uGobOff;
+  float u = dot(q, Ld);
+  float v = dot(q, vec2(-Ld.y, Ld.x));
+  float lf = fbmL(vec2(u * 0.0028, v * 0.0058) + vec2(3.1, 7.7)) + 0.1 * gnoise(vec2(u, v) * 0.018);
+  float leaf = 1.0 - smoothstep(-0.07, 0.07, lf + 0.02);
+  float reach = 1.0 - smoothstep(420.0, 1180.0, q.x);
+  float mull = 1.0 - smoothstep(18.0, 48.0, abs(v + 60.0)) * smoothstep(-250.0, 350.0, 960.0 - q.x);
+  return 1.0 - uGobo * clamp(leaf * reach * 0.82 + (1.0 - mull) * 0.65, 0.0, 0.88);
+}
+
+float heightAt(vec2 uv) {
+  return texture(uPrp, clamp(uv, 0.001, 0.999)).r * 85.0; // design px elevation
+}
+
+// Height-field horizon shadow marching (casts soft realistic shadows from lifted/thick cutouts)
+float calcHeightShadow(vec2 uv, float h0, vec2 dirPx) {
+  float m = -0.2;
+  float stepLen = 2.0;
+  for (int i = 0; i < 16; i++) {
+    vec2 suv = uv + dirPx * (stepLen / vec2(1920.0, 1080.0));
+    float dh = heightAt(suv) - h0;
+    m = max(m, dh / stepLen);
+    stepLen *= 1.24;
+  }
+  return 1.0 - smoothstep(0.14, 0.65, m);
+}
+
+void main() {
+  vec2 fc = gl_FragCoord.xy + uJit;
+  vec2 uv = fc / uRes;
+  vec2 d = vec2(fc.x, uRes.y - fc.y) * (1920.0 / uRes.x);
+
+  vec3 alb = texture(uAlb, uv).rgb;
+  vec3 prp = texture(uPrp, uv).rgb;
+  float h = prp.r * 85.0;
+  float gloss = prp.g;
+  float tooth = prp.b;
+
+  // Height-field normal + paper micro-tooth normal perturbation
+  vec2 e = vec2(1.5 / 1920.0, 1.5 / 1080.0);
+  float hx = heightAt(uv + vec2(e.x, 0.0)) - heightAt(uv - vec2(e.x, 0.0));
+  float hy = heightAt(uv + vec2(0.0, e.y)) - heightAt(uv - vec2(0.0, e.y));
+  float tx = (gnoise((d + vec2(1.0, 0.0)) * 0.34) - gnoise((d - vec2(1.0, 0.0)) * 0.34)) * tooth * 1.4;
+  float ty = (gnoise((d + vec2(0.0, 1.0)) * 0.34) - gnoise((d - vec2(0.0, 1.0)) * 0.34)) * tooth * 1.4;
+  vec3 n = normalize(vec3(-hx * 0.35 - tx, -hy * 0.35 - ty, 2.2));
+
+  // Directional softbox shadow & edge ambient occlusion (uv.y matches +y upward in 3D space)
+  vec2 L2 = normalize(uLdir.xy);
+  float sh = calcHeightShadow(uv, h, L2);
+  float ao = 1.0 - 0.25 * clamp((heightAt(uv + vec2(e.x * 2.0, 0.0)) + heightAt(uv - vec2(e.x * 2.0, 0.0)) - 2.0 * h) * 0.08, 0.0, 1.0);
+
+  float gobo = windowGobo(d, L2);
+  float ndl = clamp(dot(n, normalize(uLdir)), 0.0, 1.0);
+
+  vec3 lit = alb * (uAc * ao + uLc * ndl * sh * gobo);
+
+  // Glossy specular sheen across tape & polaroid surfaces
+  if (gloss > 0.15) {
+    vec3 V = vec3(0.0, 0.0, 1.0);
+    vec3 H = normalize(normalize(uLdir) + V);
+    float spec = pow(max(dot(n, H), 0.0), mix(18.0, 68.0, gloss));
+    lit += uLc * spec * gloss * 0.85 * sh * gobo;
+  }
+
+  // Soft studio vignette
+  vec2 q = uv - 0.5;
+  lit *= 1.0 - 0.26 * smoothstep(0.42, 0.95, length(q * vec2(1.15, 1.0)));
+
+  lit = pow(clamp(lit, 0.0, 1.0), vec3(1.0 / 1.05));
+  lit += (hash12(fc + fract(uTime * 12.0) * 40.0) - 0.5) * 0.01;
+  fragColor = vec4(lit, 1.0);
+}`;
+
+  const quad = CineGL.createShaderQuad(gl, SHADE_FRAG);
+  let tAlb = null;
+  let tPrp = null;
+
+  const cues = [
+    { t: 0.20, sfx: 'paper_tear', gain: 0.62, pan: -0.25 },
+    { t: 1.05, sfx: 'card_slap', gain: 0.65, pan: 0.2 },
+    { t: 1.95, sfx: 'tape_stick', gain: 0.52, pan: -0.3 },
+    { t: 2.75, sfx: 'polaroid_land', gain: 0.7, pan: -0.28 },
+    { t: 3.70, sfx: 'tape_stick', gain: 0.5, pan: 0.25 },
+    { t: 4.55, sfx: 'marker_draw', gain: 0.55, pan: 0 },
+    { t: 5.20, sfx: 'card_slap', gain: 0.62, pan: -0.3 },
+    { t: 5.65, sfx: 'card_slap', gain: 0.65, pan: 0.1 },
+    { t: 6.10, sfx: 'card_slap', gain: 0.68, pan: 0.35 },
+    { t: 6.85, sfx: 'stamp_slam', gain: 0.8, pan: 0.3 },
+  ];
+
+  // Utility: create sprite with matching Albedo + Property canvases
+  function makeSprite(w, h, drawFn) {
+    const cw = Math.ceil(w * KSCALE);
+    const ch = Math.ceil(h * KSCALE);
+    const a = document.createElement('canvas'); a.width = cw; a.height = ch;
+    const p = document.createElement('canvas'); p.width = cw; p.height = ch;
+    const ca = a.getContext('2d', { willReadFrequently: true });
+    const cp = p.getContext('2d', { willReadFrequently: true });
+    ca.setTransform(KSCALE, 0, 0, KSCALE, 0, 0);
+    cp.setTransform(KSCALE, 0, 0, KSCALE, 0, 0);
+    drawFn(ca, cp, w, h);
+    return { a, p, w, h };
+  }
+
+  function propColor(heightPx, gloss, tooth) {
+    const r = clamp(Math.round((heightPx / 85) * 255), 0, 255);
+    const g = clamp(Math.round(gloss * 255), 0, 255);
+    const b = clamp(Math.round(tooth * 255), 0, 255);
+    return `rgb(${r},${g},${b})`;
+  }
+
+  // Draw irregular torn paper polygon with white fibrous inner core border
+  function tornPolygon(x, y, w, h, seed, jag = 5.5) {
+    const pts = [];
+    const stepsX = Math.max(10, Math.floor(w / 14));
+    const stepsY = Math.max(8, Math.floor(h / 14));
+    for (let i = 0; i <= stepsX; i++) {
+      const px = x + (i / stepsX) * w;
+      const py = y + noise1D(i * 1.1 + seed) * jag;
+      pts.push([px, py]);
+    }
+    for (let i = 1; i <= stepsY; i++) {
+      const px = x + w + noise1D(i * 1.2 + seed + 17) * jag;
+      const py = y + (i / stepsY) * h;
+      pts.push([px, py]);
+    }
+    for (let i = 1; i <= stepsX; i++) {
+      const px = x + w - (i / stepsX) * w;
+      const py = y + h + noise1D(i * 1.1 + seed + 33) * jag;
+      pts.push([px, py]);
+    }
+    for (let i = 1; i < stepsY; i++) {
+      const px = x + noise1D(i * 1.2 + seed + 51) * jag;
+      const py = y + h - (i / stepsY) * h;
+      pts.push([px, py]);
+    }
+    const path = new Path2D();
+    path.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) path.lineTo(pts[i][0], pts[i][1]);
+    path.closePath();
+    return path;
+  }
+
+  let DESK_ALB = null;
+  let DESK_PRP = null;
+  let SPRITES = {};
+
+  async function setup() {
+    // 1. Kraft cutting board base (Albedo + Property)
+    const deskTex = K.makePaperTexture(480, 320, { base: '#b08b60', shade: '#8d6b44', fiberAlpha: 0.14, speckAlpha: 0.08, seed: 301 });
+    DESK_ALB = document.createElement('canvas'); DESK_ALB.width = PW; DESK_ALB.height = PH;
+    DESK_PRP = document.createElement('canvas'); DESK_PRP.width = PW; DESK_PRP.height = PH;
+    const da = DESK_ALB.getContext('2d', { willReadFrequently: true });
+    const dp = DESK_PRP.getContext('2d', { willReadFrequently: true });
+    da.setTransform(KSCALE, 0, 0, KSCALE, 0, 0);
+    da.fillStyle = da.createPattern(deskTex, 'repeat');
+    da.fillRect(0, 0, W, H);
+
+    // Subtle faint kraft board grid & coffee ring stain
+    da.strokeStyle = 'rgba(65,44,24,0.11)';
+    da.lineWidth = 1.2;
+    for (let x = 80; x < W; x += 80) { da.beginPath(); da.moveTo(x, 0); da.lineTo(x, H); da.stroke(); }
+    for (let y = 80; y < H; y += 80) { da.beginPath(); da.moveTo(0, y); da.lineTo(W, y); da.stroke(); }
+    da.strokeStyle = 'rgba(72, 42, 20, 0.14)';
+    da.lineWidth = 6;
+    da.beginPath(); da.arc(1630, 880, 74, 0, Math.PI * 2); da.stroke();
+
+    dp.fillStyle = propColor(0, 0.04, 0.9);
+    dp.fillRect(0, 0, PW, PH);
+
+    // 2. Torn vintage newspaper clipping
+    SPRITES.news = makeSprite(680, 480, (a, p) => {
+      const outer = tornPolygon(18, 18, 644, 444, 12, 6);
+      const inner = tornPolygon(24, 24, 632, 432, 12, 4.2);
+      // White torn fibrous core
+      a.fillStyle = '#f8f5ee';
+      a.fill(outer);
+      a.save();
+      a.clip(inner);
+      a.fillStyle = '#e7dfd0';
+      a.fillRect(0, 0, 680, 480);
+      // Editorial columns & halftone photo box
+      a.fillStyle = '#2c2926';
+      a.font = `800 32px ${K.FONT_SERIF}`;
+      a.fillText('EDITION NO. 04 · MOTION JOURNAL', 44, 72);
+      a.fillRect(44, 86, 580, 3);
+      for (let col = 0; col < 2; col++) {
+        for (let row = 0; row < 12; row++) {
+          a.fillStyle = 'rgba(42,38,34,0.45)';
+          a.fillRect(44 + col * 300, 114 + row * 26, 260 - (row % 3) * 35, 11);
+        }
+      }
+      a.restore();
+
+      p.fillStyle = propColor(2.5, 0.08, 0.85);
+      p.fill(outer);
+    });
+
+    // 3. Risograph Halftone Art Card (coral + indigo dot screen)
+    SPRITES.riso = makeSprite(460, 520, (a, p) => {
+      const outer = tornPolygon(16, 16, 428, 488, 77, 5);
+      const inner = tornPolygon(22, 22, 416, 476, 77, 3.5);
+      a.fillStyle = '#faf7f0';
+      a.fill(outer);
+      a.save();
+      a.clip(inner);
+      a.fillStyle = '#f4ede0';
+      a.fillRect(0, 0, 460, 520);
+
+      // Risograph halftone dots (radial sunburst + cinema lens motif)
+      for (let y = 36; y < 480; y += 14) {
+        for (let x = 36; x < 424; x += 14) {
+          const dist = Math.hypot(x - 230, y - 240);
+          const u = clamp(1 - dist / 210, 0, 1);
+          if (u > 0.05) {
+            a.fillStyle = 'rgba(225, 58, 45, 0.78)';
+            a.beginPath();
+            a.arc(x, y, 1.5 + u * 5.2, 0, Math.PI * 2);
+            a.fill();
+          }
+          const dist2 = Math.hypot(x - 242, y - 252);
+          const u2 = clamp(1 - Math.abs(dist2 - 115) / 85, 0, 1);
+          if (u2 > 0.1) {
+            a.fillStyle = 'rgba(28, 62, 130, 0.72)';
+            a.beginPath();
+            a.arc(x + 3, y + 3, 1.2 + u2 * 4.2, 0, Math.PI * 2);
+            a.fill();
+          }
+        }
+      }
+      a.fillStyle = '#18181b';
+      a.font = `700 20px ${K.FONT_MONO}`;
+      K.drawTrackingText(a, 'RISO · SCREEN 04', 178, 468, 3, 'center');
+      a.restore();
+
+      p.fillStyle = propColor(4.5, 0.14, 0.75);
+      p.fill(outer);
+    });
+
+    // 4. Glossy Instant Polaroid Photo Card
+    SPRITES.polaroid = makeSprite(380, 440, (a, p) => {
+      const frame = K.roundRectPath(10, 10, 360, 420, 6);
+      a.fillStyle = '#fbf9f4';
+      a.fill(frame);
+
+      // Miniature procedural sunset skyline photo inside Polaroid
+      const px = 32, py = 32, pw = 316, ph = 296;
+      const sky = a.createLinearGradient(0, py, 0, py + ph);
+      sky.addColorStop(0, '#1e293b');
+      sky.addColorStop(0.55, '#db4d5b');
+      sky.addColorStop(1, '#fbbf24');
+      a.fillStyle = sky;
+      a.fillRect(px, py, pw, ph);
+
+      a.fillStyle = '#fef3c7';
+      a.beginPath(); a.arc(px + 210, py + 140, 42, 0, Math.PI * 2); a.fill();
+      a.fillStyle = '#141824';
+      a.beginPath();
+      a.moveTo(px, py + ph);
+      a.lineTo(px, py + 210);
+      a.lineTo(px + 95, py + 170);
+      a.lineTo(px + 185, py + 225);
+      a.lineTo(px + pw, py + 180);
+      a.lineTo(px + pw, py + ph);
+      a.closePath();
+      a.fill();
+
+      a.fillStyle = '#374151';
+      a.font = `600 20px ${K.FONT_MONO}`;
+      a.textAlign = 'center';
+      a.fillText('SCENE 04 · GOLDEN HOUR', 190, 386);
+
+      // High gloss polaroid print surface
+      p.fillStyle = propColor(7.0, 0.84, 0.15);
+      p.fill(frame);
+    });
+
+    // 5. Translucent Glossy Masking Tape Strip
+    SPRITES.tape = makeSprite(190, 56, (a, p) => {
+      const path = new Path2D();
+      path.moveTo(8, 8);
+      path.lineTo(182, 8);
+      for (let y = 12; y <= 46; y += 8) path.lineTo(y % 16 === 4 ? 176 : 184, y);
+      path.lineTo(182, 48);
+      path.lineTo(8, 48);
+      for (let y = 44; y >= 10; y -= 8) path.lineTo(y % 16 === 4 ? 14 : 6, y);
+      path.closePath();
+
+      a.fillStyle = 'rgba(246, 232, 188, 0.76)';
+      a.fill(path);
+      p.fillStyle = propColor(8.5, 0.92, 0.12);
+      p.fill(path);
+    });
+
+    // 6. Embossed Dymo Label Strip
+    SPRITES.dymo = makeSprite(360, 60, (a, p) => {
+      const box = K.roundRectPath(6, 6, 348, 48, 6);
+      a.fillStyle = '#18181b';
+      a.fill(box);
+      a.fillStyle = '#f8fafc';
+      a.font = `700 20px ${K.FONT_MONO}`;
+      K.drawTrackingText(a, C.tapeText, 180, 37, 3, 'center');
+      p.fillStyle = propColor(9.5, 0.86, 0.1);
+      p.fill(box);
+    });
+
+    // 7. Foam-Mounted Ransom/Zine Title Cutout Tiles
+    const chars = Array.from(String(C.title));
+    const tileColors = [
+      ['#faf6ec', '#18181b'],
+      ['#d93829', '#fff7ed'],
+      ['#1e3a5f', '#f8fafc'],
+      ['#f59e0b', '#1c1917'],
+    ];
+    SPRITES.tiles = chars.map((ch, i) => {
+      const [bg, fg] = tileColors[i % tileColors.length];
+      return makeSprite(126, 136, (a, p) => {
+        const box = tornPolygon(10, 10, 106, 116, 100 + i * 19, 3.2);
+        a.fillStyle = bg;
+        a.fill(box);
+        a.fillStyle = fg;
+        a.font = `800 72px ${K.FONT_SANS}`;
+        a.textAlign = 'center';
+        a.textBaseline = 'middle';
+        a.fillText(ch, 63, 70);
+        // Thick foam mounting pad (height = 14px!)
+        p.fillStyle = propColor(15.0, 0.22, 0.65);
+        p.fill(box);
+      });
+    });
+
+    // 8. Subtitle Paper Strip
+    SPRITES.subStrip = makeSprite(780, 72, (a, p) => {
+      const box = tornPolygon(10, 8, 760, 56, 404, 3.2);
+      a.fillStyle = '#f8f3e6';
+      a.fill(box);
+      a.fillStyle = '#292524';
+      const sSize = K.fitTextSize(a, C.sub, 700, 26, 600, K.FONT_SANS, 14);
+      a.font = `600 ${sSize}px ${K.FONT_SANS}`;
+      K.drawTrackingText(a, C.sub, 390, 44, 2, 'center');
+      p.fillStyle = propColor(11.0, 0.14, 0.72);
+      p.fill(box);
+    });
+
+    // 9. Vermilion Rubber Stamp
+    SPRITES.stamp = makeSprite(210, 84, (a, p) => {
+      const r = K.roundRectPath(8, 8, 194, 68, 10);
+      a.strokeStyle = 'rgba(185, 43, 39, 0.88)';
+      a.lineWidth = 4.5;
+      a.stroke(r);
+      a.fillStyle = 'rgba(185, 43, 39, 0.90)';
+      a.font = `800 32px ${K.FONT_SERIF}`;
+      K.drawTrackingText(a, C.stamp, 105, 52, 4, 'center');
+      p.fillStyle = propColor(2.0, 0.05, 0.8);
+      p.fill(r);
+    });
+  }
+
+  function stampSprite(spr, cx, cy, rot, sc = 1, liftPx = 0, alpha = 1) {
+    if (alpha <= 0.01) return;
+    for (const [targetCtx, srcCanvas] of [[ga, spr.a], [gp, spr.p]]) {
+      targetCtx.save();
+      targetCtx.globalAlpha = alpha;
+      targetCtx.translate(cx * KSCALE, cy * KSCALE);
+      targetCtx.rotate(rot);
+      targetCtx.scale(sc, sc);
+      targetCtx.drawImage(srcCanvas, (-spr.w / 2) * KSCALE, (-spr.h / 2) * KSCALE);
+      targetCtx.restore();
+    }
+    // Add mid-air drop altitude onto PRP red channel so height-field shadow stretches realistically while falling!
+    if (liftPx > 0.5) {
+      gp.save();
+      gp.globalCompositeOperation = 'lighter';
+      gp.globalAlpha = clamp(liftPx / 85, 0, 0.75) * alpha;
+      gp.translate(cx * KSCALE, cy * KSCALE);
+      gp.rotate(rot);
+      gp.scale(sc, sc);
+      gp.fillStyle = 'rgb(255,0,0)';
+      gp.fillRect((-spr.w / 2 + 8) * KSCALE, (-spr.h / 2 + 8) * KSCALE, (spr.w - 16) * KSCALE, (spr.h - 16) * KSCALE);
+      gp.restore();
+    }
+  }
+
+  function drawDoodleArrow(g, prog) {
+    if (prog <= 0.01) return;
+    g.save();
+    g.scale(KSCALE, KSCALE);
+    g.strokeStyle = '#dc2626';
+    g.lineWidth = 7;
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    g.beginPath();
+    g.moveTo(578, 668);
+    g.quadraticCurveTo(645, 622, 650, 588);
+    g.stroke();
+    if (prog > 0.72) {
+      g.beginPath();
+      g.moveTo(632, 602);
+      g.lineTo(652, 584);
+      g.lineTo(668, 608);
+      g.stroke();
+    }
+    g.restore();
+  }
+
+  Cine.scene({
+    title: '08 · 手作撕纸拼贴桌面',
+    duration: 10,
+    fps: 30,
+    // Authentic 12fps stop-motion
+    frameKey: (t) => Math.floor(t * 12),
+    fonts: [`800 72px ${K.FONT_SANS}`, `800 36px ${K.FONT_SERIF}`],
+    cues,
+    setup,
+    render(tRaw) {
+      const t = stepTime(tRaw, 12);
+
+      // Reset desk base
+      ga.setTransform(1, 0, 0, 1, 0, 0);
+      gp.setTransform(1, 0, 0, 1, 0, 0);
+      ga.drawImage(DESK_ALB, 0, 0);
+      gp.drawImage(DESK_PRP, 0, 0);
+
+      // Helper for 3-frame physical slap-down animation
+      const land = (start) => {
+        const u = inv(start, start + 0.32, t);
+        if (u <= 0) return { vis: false };
+        const e = E.outBack(u);
+        const lift = (1 - E.outCubic(u)) * 55;
+        const sc = lerp(1.16, 1.0, e);
+        return { vis: true, sc, lift, a: clamp(u * 4, 0, 1) };
+      };
+
+      const s1 = land(0.18);
+      if (s1.vis) stampSprite(SPRITES.news, 620, 450, -0.055, s1.sc, s1.lift, s1.a);
+
+      const s2 = land(1.0);
+      if (s2.vis) stampSprite(SPRITES.riso, 1340, 460, 0.065, s2.sc, s2.lift, s2.a);
+
+      const s3 = land(1.9);
+      if (s3.vis) stampSprite(SPRITES.tape, 420, 218, -0.45, s3.sc, s3.lift * 0.5, s3.a);
+
+      const s4 = land(2.7);
+      if (s4.vis) stampSprite(SPRITES.polaroid, 410, 670, -0.11, s4.sc, s4.lift, s4.a);
+
+      const s5 = land(3.65);
+      if (s5.vis) {
+        stampSprite(SPRITES.tape, 1480, 222, 0.42, s5.sc, s5.lift * 0.5, s5.a);
+        stampSprite(SPRITES.dymo, 1380, 770, -0.025, s5.sc, s5.lift * 0.6, s5.a);
+      }
+
+      // Foam-mounted ransom/zine headline tiles slamming down on beat
+      const tiles = SPRITES.tiles;
+      const tileW = Math.min(114, Math.floor(1360 / Math.max(1, tiles.length)));
+      const tileScaleMul = tileW / 114;
+      const totalW = tiles.length * tileW;
+      const startX = 990 - totalW / 2 + tileW / 2;
+      for (let i = 0; i < tiles.length; i++) {
+        const st = land(5.05 + i * 0.14);
+        if (st.vis) {
+          const jitterRot = (hash1(i * 7.3) - 0.5) * 0.16;
+          const jitterY = (hash1(i * 11.7) - 0.5) * 20;
+          stampSprite(tiles[i], startX + i * tileW, 435 + jitterY, jitterRot, st.sc * tileScaleMul, st.lift, st.a);
+        }
+      }
+
+      const subSt = land(6.25);
+      if (subSt.vis) stampSprite(SPRITES.subStrip, 990, 565, 0.012, subSt.sc, subSt.lift, subSt.a);
+
+      // Draw marker arrow AFTER subStrip so red ink cleanly points onto the strip
+      drawDoodleArrow(ga, win(t, 4.45, 0.5, E.outQuad));
+
+      const stp = land(6.82);
+      if (stp.vis) stampSprite(SPRITES.stamp, 1545, 658, -0.14, lerp(1.35, 1.0, E.outBack(clamp((t - 6.82) * 3, 0, 1))), 0, stp.a);
+
+      if (!Cine.NOLABEL && C.brand) {
+        ga.save();
+        ga.scale(KSCALE, KSCALE);
+        ga.globalAlpha = 0.42 * win(t, 0.5, 0.8, E.outCubic);
+        ga.fillStyle = '#292018';
+        ga.font = `600 13px ${K.FONT_MONO}`;
+        K.drawTrackingText(ga, C.brand, 1920 - 44, 1080 - 30, 1.5, 'right');
+        ga.restore();
+      }
+
+      // Upload updated Albedo + Height/Gloss/Tooth maps to WebGL2
+      tAlb = CineGL.uploadCanvasTexture(gl, ALB, 0, tAlb, true);
+      tPrp = CineGL.uploadCanvasTexture(gl, PRP, 1, tPrp, true);
+
+      // Light slides toward warm golden hour window beam during 6.5 -> 10.0s
+      const golden = win(t, 6.4, 2.8, E.inOutSine);
+      const lDir = [lerp(-0.55, -0.82, golden), lerp(0.65, 0.42, golden), lerp(0.95, 0.52, golden)];
+      const lc = [lerp(0.95, 1.18, golden), lerp(0.93, 0.88, golden), lerp(0.90, 0.58, golden)];
+      const ac = [lerp(0.32, 0.24, golden), lerp(0.33, 0.26, golden), lerp(0.35, 0.34, golden)];
+
+      quad.use().set({
+        uAlb: { tex: tAlb, unit: 0 },
+        uPrp: { tex: tPrp, unit: 1 },
+        uRes: [PW, PH],
+        uJit: Cine.jitter,
+        uTime: t,
+        uLdir: lDir,
+        uLc: lc,
+        uAc: ac,
+        uGobo: golden * 0.92,
+        uGobOff: [Math.sin(t * 0.7) * 28, Math.cos(t * 0.5) * 18],
+      }).draw(null);
+    },
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+{
+  "id": "09",
+  "slug": "neural-lidar",
+  "name": "三维点云扫描",
+  "nameEn": "LiDAR Optical Point Cloud",
+  "category": "科技前沿 / 论文可视化",
+  "description": "千颗微光粒子随激光脉冲跃迁汇聚，在浅景深散景中筑起立体拓扑结构。",
+  "tags": [
+    "三维点云",
+    "激光扫描",
+    "景深散景"
+  ],
+  "palette": [
+    "#040812",
+    "#00f5d4",
+    "#fbbf24",
+    "#38bdf8"
+  ],
+  "duration": 10,
+  "fps": 30,
+  "mb": 3,
+  "shutter": 0.5,
+  "audioProfile": "lidar"
+}

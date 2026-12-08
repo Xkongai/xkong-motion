@@ -1,0 +1,24 @@
+{
+  "id": "11",
+  "slug": "swiss-kinetic",
+  "name": "瑞士国际排印",
+  "nameEn": "Swiss Kinetic Poster",
+  "category": "平面设计 / 观点输出",
+  "description": "百二十拍高密度整屏色块反转与几何标靶切割，让每句观点掷地有声。",
+  "tags": [
+    "整屏卡点",
+    "正片叠印",
+    "几何标靶"
+  ],
+  "palette": [
+    "#f3efe6",
+    "#e12d29",
+    "#111111",
+    "#f59e0b"
+  ],
+  "duration": 10,
+  "fps": 30,
+  "mb": 3,
+  "shutter": 0.45,
+  "audioProfile": "swiss"
+}

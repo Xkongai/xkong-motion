@@ -1,0 +1,24 @@
+{
+  "id": "17",
+  "slug": "odometer-hook",
+  "name": "极速滚轮悬念",
+  "nameEn": "Chronometer Odometer & Crimson Suspense Card",
+  "category": "深度复盘 / 知识科普 / 数据实证",
+  "description": "象牙白与信号红工业计数器高速飞转定格九千八百四十次，色散变焦切入高反差红底悬念卡片，问号圆点化作金球跃入实证画报。",
+  "tags": [
+    "巨幅滚轮",
+    "红底悬念",
+    "问号化球"
+  ],
+  "palette": [
+    "#dc2626",
+    "#f5f0e4",
+    "#fbbf24",
+    "#14151a"
+  ],
+  "duration": 6,
+  "fps": 30,
+  "mb": 3,
+  "shutter": 0.5,
+  "audioProfile": "odometer"
+}

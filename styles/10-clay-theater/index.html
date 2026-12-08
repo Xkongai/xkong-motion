@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>10 · 手捏彩泥定格剧场 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/gl.js"></script>
+  <script src="../../lib/rm.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, win, E, spring, stepTime } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    kicker: '10 · 12FPS CLAYMATION',
+    title: '指尖捏出的小世界',
+    sub: '微缩木台与手作指纹 · 每秒十二格的童话温度',
+    brand: '',
+  });
+
+  Cine.shaderHandlesJitter = true;
+  const stage = Cine.makeStage('#15192d');
+
+  const RM = CineRM.create(stage, {
+    zIndex: 0,
+    bloom: 0.42,
+    bloomThreshold: 0.88,
+    exposure: 1.08,
+    dof: 0.85,
+    focusDist: 4.95,
+    ca: 0.55,
+    vig: 0.28,
+    grain: 0.014,
+    uniforms: `
+uniform vec3 uRo;
+uniform vec3 uTa;
+uniform vec3 uCharPos;
+uniform vec2 uCharSq;
+uniform vec3 uLanternPos;
+uniform float uMoonSway;
+uniform float uCloudSway;
+uniform float uBoil;
+`,
+    scene: `
+// Polymer clay surface bump with subtle thumbprint whorls & 6fps boil
+float clayBump(vec3 p) {
+  float w1 = sin(p.x * 20.0 + sin(p.z * 13.0 + uBoil * 0.6)) * 0.5 + 0.5;
+  float w2 = fbm(p * 7.2 + vec3(uBoil * 0.25));
+  return (w1 * 0.32 + w2 * 0.68) * 0.009;
+}
+
+float sdHill(vec3 p, vec3 c, vec3 r) {
+  vec3 q = (p - c) / r;
+  return (length(q) - 1.0) * min(r.x, min(r.y, r.z)) * 0.85;
+}
+
+// Materials:
+// 0=wood stage, 1=terracotta clay hill, 2=sage pine/hill, 3=ochre stone/knoll,
+// 4=cream cottage/cloud, 5=butter gold moon/star, 6=charcoal clay,
+// 7=vermilion scarf/roof, 8=warm glowing lantern/window, 9=silver thread/eye
+vec2 mapTheater(vec3 p) {
+  // Warm walnut puppet-theater wood stage at y = -0.35 + deep backdrop curtain
+  float stageFloor = p.y + 0.35;
+  vec2 res = vec2(stageFloor, 0.0);
+
+  // Full-bleed 3-hill miniature rolling landscape across width [-2.5 .. +2.5]
+  float bump = clayBump(p);
+  float h1 = sdHill(p, vec3(-1.55, -0.58, 0.32), vec3(1.15, 0.56, 0.92)) + bump * 0.8;
+  float h2 = sdHill(p, vec3(0.05, -0.62, -0.38), vec3(1.55, 0.72, 1.05)) + bump * 0.8;
+  float h3 = sdHill(p, vec3(1.42, -0.52, 0.05), vec3(1.22, 0.88, 0.96)) + bump * 0.8;
+
+  if (h1 < res.x) res = vec2(h1, 1.0);
+  if (h2 < res.x) res = vec2(h2, 2.0);
+  if (h3 < res.x) res = vec2(h3, 3.0);
+
+  // 4 rounded stepping stones across front-center stage
+  vec3 stP1 = p - vec3(-0.78, -0.27, 0.66);
+  vec3 stP2 = p - vec3(-0.24, -0.24, 0.58);
+  vec3 stP3 = p - vec3(0.28, -0.17, 0.44);
+  vec3 stP4 = p - vec3(0.74, -0.06, 0.32);
+  float stones = min(
+    min(sdRoundBox(stP1, vec3(0.16, 0.07, 0.14), 0.05), sdRoundBox(stP2, vec3(0.17, 0.08, 0.14), 0.05)),
+    min(sdRoundBox(stP3, vec3(0.16, 0.09, 0.14), 0.05), sdRoundBox(stP4, vec3(0.17, 0.10, 0.15), 0.05))
+  ) + bump * 0.5;
+  if (stones < res.x) res = vec2(stones, 4.0);
+
+  // Tiered Scalloped Pine Tree 1 (mid-left back)
+  vec3 t1 = p - vec3(-1.38, 0.02, -0.12);
+  float tr1 = sdCapsule(t1, vec3(0.0, -0.12, 0.0), vec3(0.0, 0.25, 0.0), 0.055);
+  float c1a = sdRoundBox(rotY(0.4) * (t1 - vec3(0.0, 0.28, 0.0)), vec3(0.20, 0.10, 0.20), 0.06);
+  float c1b = sdRoundBox(rotY(0.9) * (t1 - vec3(0.0, 0.48, 0.0)), vec3(0.15, 0.09, 0.15), 0.05);
+  float c1c = sdSphere(t1 - vec3(0.0, 0.66, 0.0), 0.12);
+  float tree1 = smin(c1a, smin(c1b, c1c, 0.05), 0.05) + bump * 0.6;
+  if (tr1 < res.x) res = vec2(tr1, 6.0);
+  if (tree1 < res.x) res = vec2(tree1, 2.0);
+
+  // Cozy Cottage perched on right knoll
+  vec3 cp = rotY(-0.28) * (p - vec3(1.36, 0.36, -0.08));
+  float walls = sdRoundBox(cp - vec3(0.0, 0.16, 0.0), vec3(0.26, 0.20, 0.22), 0.04) + bump * 0.5;
+  float roofL = sdRoundBox(rotZ(-0.52) * (cp - vec3(-0.12, 0.39, 0.0)), vec3(0.22, 0.055, 0.27), 0.03) + bump * 0.5;
+  float roofR = sdRoundBox(rotZ(0.52) * (cp - vec3(0.12, 0.39, 0.0)), vec3(0.22, 0.055, 0.27), 0.03) + bump * 0.5;
+  float roof = min(roofL, roofR);
+  float chim = sdCapsule(cp, vec3(0.15, 0.36, -0.08), vec3(0.15, 0.58, -0.08), 0.052) + bump * 0.4;
+  float door = sdRoundBox(cp - vec3(-0.08, 0.08, 0.22), vec3(0.065, 0.11, 0.03), 0.02);
+  float winGlow = sdRoundBox(cp - vec3(0.11, 0.18, 0.22), vec3(0.062, 0.062, 0.028), 0.02);
+  if (walls < res.x) res = vec2(walls, 4.0);
+  if (chim < res.x) res = vec2(chim, 1.0);
+  if (roof < res.x) res = vec2(roof, 7.0);
+  if (door < res.x) res = vec2(door, 6.0);
+  if (winGlow < res.x) res = vec2(winGlow, 8.0);
+
+  // Hanging Craft Thread + Sculpted Butter-Gold Crescent Moon (right-upper foreground edge, clear of centered text)
+  vec3 mp = p - vec3(1.58, 1.24, -0.25);
+  mp = rotZ(uMoonSway) * mp;
+  float threadM = sdCapsule(mp, vec3(0.0, 0.24, 0.0), vec3(0.0, 2.2, 0.0), 0.005);
+  float mA = sdSphere(mp, 0.25);
+  float mB = sdSphere(mp - vec3(-0.15, 0.05, -0.09), 0.22);
+  float crescent = smax(mA, -mB, 0.03) + bump * 0.5;
+  if (threadM < res.x) res = vec2(threadM, 9.0);
+  if (crescent < res.x) res = vec2(crescent, 5.0);
+
+  // Hanging Puffy Clay Cloud (upper-left sky)
+  vec3 clp = p - vec3(-1.58, 1.22, -0.35);
+  clp = rotZ(uCloudSway) * clp;
+  float threadC = sdCapsule(clp, vec3(0.0, 0.15, 0.0), vec3(0.0, 2.2, 0.0), 0.005);
+  float cloud = smin(
+    sdSphere(clp - vec3(-0.15, 0.0, 0.0), 0.14),
+    smin(sdSphere(clp - vec3(0.04, 0.06, 0.0), 0.17), sdSphere(clp - vec3(0.20, -0.02, 0.0), 0.12), 0.06),
+    0.06
+  ) + bump * 0.6;
+  if (threadC < res.x) res = vec2(threadC, 9.0);
+  if (cloud < res.x) res = vec2(cloud, 4.0);
+
+  // Hanging tiny star bauble mid-right
+  vec3 sp1 = p - vec3(0.92, 1.42, -0.5);
+  float thrS = sdCapsule(sp1, vec3(0.0, 0.06, 0.0), vec3(0.0, 2.0, 0.0), 0.004);
+  float star1 = sdOctahedron(rotZ(uMoonSway * 1.6) * sp1, 0.075);
+  if (thrS < res.x) res = vec2(thrS, 9.0);
+  if (star1 < res.x) res = vec2(star1, 5.0);
+
+  // Hero Explorer Character (with red clay scarf & warm lantern)
+  if (length(p - (uCharPos + vec3(0.0, 0.25, 0.0))) < 0.75) {
+    float cScale = min(uCharSq.x, uCharSq.y) * 0.78;
+    vec3 c = p - uCharPos;
+    c.x /= uCharSq.x;
+    c.y /= uCharSq.y;
+    c.z /= uCharSq.x;
+    float body = sdCapsule(c, vec3(0.0, 0.08, 0.0), vec3(0.0, 0.22, 0.0), 0.115);
+    float head = sdSphere(c - vec3(0.0, 0.39, 0.0), 0.13);
+    float dChar = (smin(body, head, 0.03) + bump * 0.45) * cScale;
+    if (dChar < res.x) res = vec2(dChar, 6.0);
+
+    // Vermilion red cozy clay scarf wrapped round neck
+    float scarf = sdTorus(c - vec3(0.0, 0.27, 0.0), vec2(0.105, 0.032)) * cScale;
+    float tail = sdCapsule(c, vec3(-0.08, 0.26, 0.07), vec3(-0.14, 0.16, 0.11), 0.025) * cScale;
+    float dScarf = smin(scarf, tail, 0.015);
+    if (dScarf < res.x) res = vec2(dScarf, 7.0);
+
+    // Bright glossy eyes looking eagerly toward right cottage
+    vec3 hc = rotY(-0.22) * (c - vec3(0.0, 0.40, 0.0));
+    float eL = sdSphere(hc - vec3(-0.044, 0.005, 0.128), 0.019) * cScale;
+    float eR = sdSphere(hc - vec3(0.044, 0.005, 0.128), 0.019) * cScale;
+    float dEyes = min(eL, eR);
+    if (dEyes < res.x) res = vec2(dEyes, 9.0);
+  }
+
+  // Glowing golden warm clay lantern orb carried cleanly forward-right
+  float dLantern = sdSphere(p - uLanternPos, 0.065);
+  if (dLantern < res.x) res = vec2(dLantern, 8.0);
+
+  return res;
+}
+
+vec3 calcNorm(vec3 p) {
+  vec2 e = vec2(0.0022, 0.0);
+  return normalize(vec3(
+    mapTheater(p + e.xyy).x - mapTheater(p - e.xyy).x,
+    mapTheater(p + e.yxy).x - mapTheater(p - e.yxy).x,
+    mapTheater(p + e.yyx).x - mapTheater(p - e.yyx).x
+  ));
+}
+
+float calcSoftShadow(vec3 ro, vec3 rd) {
+  float res = 1.0;
+  float t = 0.04;
+  for (int i = 0; i < 16; i++) {
+    float h = mapTheater(ro + rd * t).x;
+    res = min(res, 6.5 * h / t);
+    t += clamp(h, 0.03, 0.28);
+    if (res < 0.02 || t > 4.2) break;
+  }
+  return clamp(res, 0.0, 1.0);
+}
+
+float calcAO(vec3 pos, vec3 nor) {
+  float occ = 0.0;
+  float sca = 1.0;
+  for (int i = 0; i < 4; i++) {
+    float h = 0.03 + 0.09 * float(i);
+    float d = mapTheater(pos + h * nor).x;
+    occ += (h - d) * sca;
+    sca *= 0.72;
+  }
+  return clamp(1.0 - 2.2 * occ, 0.0, 1.0);
+}
+
+vec3 matColor(float id, vec3 p) {
+  if (id < 0.5) {
+    float wood = 0.85 + 0.15 * sin(p.z * 26.0 + fbm(p * 3.0) * 4.0);
+    return vec3(0.21, 0.13, 0.09) * wood; // dark walnut wood craft stage
+  }
+  if (id < 1.5) return vec3(0.76, 0.30, 0.21); // terracotta hill
+  if (id < 2.5) return vec3(0.24, 0.47, 0.33); // sage-moss clay
+  if (id < 3.5) return vec3(0.82, 0.50, 0.20); // warm ochre knoll
+  if (id < 4.5) return vec3(0.92, 0.87, 0.78); // cream cottage & stones
+  if (id < 5.5) return vec3(0.98, 0.77, 0.22); // butter-gold moon/stars
+  if (id < 6.5) return vec3(0.10, 0.10, 0.12); // charcoal clay figure
+  if (id < 7.5) return vec3(0.84, 0.20, 0.16); // vermilion scarf & roof
+  if (id < 8.5) return vec3(2.40, 1.65, 0.55); // emissive warm lantern/window HDR!
+  return vec3(0.72, 0.76, 0.84);               // silver hanging string / eye highlight
+}
+
+vec4 renderScene(vec2 fc) {
+  vec2 uv = (fc - 0.5 * uRes) / uRes.y;
+  mat3 ca = camMat(uRo, uTa, 0.0);
+  vec3 rd = ca * normalize(vec3(uv, 2.05));
+
+  float t = 0.4;
+  float mat = -1.0;
+  for (int i = 0; i < 76; i++) {
+    vec2 h = mapTheater(uRo + rd * t);
+    mat = h.y;
+    if (h.x < 0.0018 || t > 11.5) break;
+    t += h.x;
+  }
+
+  // Deep velvet indigo puppet-theater sky with gentle top-center spotlight glow
+  vec3 skyCol = mix(vec3(0.045, 0.058, 0.125), vec3(0.11, 0.14, 0.28), smoothstep(0.45, -0.25, uv.y));
+  skyCol += vec3(0.06, 0.07, 0.12) * exp(-length(uv - vec2(0.0, 0.12)) * 2.4);
+
+  vec3 col = skyCol;
+  float hitDepth = min(t, 11.0);
+
+  if (t < 11.5) {
+    vec3 pos = uRo + rd * t;
+    vec3 nor = calcNorm(pos);
+    vec3 albedo = matColor(mat, pos);
+
+    if (mat > 7.5 && mat < 8.5) {
+      // Glowing warm gold lantern/window core + rim falloff
+      col = albedo * (0.75 + 0.45 * max(dot(nor, -rd), 0.0));
+    } else {
+      vec3 lKey = normalize(vec3(-0.38, 0.92, 0.48));
+      float sh = calcSoftShadow(pos + nor * 0.005, lKey);
+      float ao = calcAO(pos, nor);
+      float wrapDiff = max(0.0, (dot(nor, lKey) + 0.35) / 1.35);
+      float rim = pow(clamp(1.0 - max(dot(nor, -rd), 0.0), 0.0, 1.0), 3.0) * 0.25;
+
+      // Theater circular tabletop key falloff
+      float spotMask = smoothstep(3.6, 0.8, length(pos.xz));
+
+      // Real warm point illumination from traveler's moving clay lantern!
+      vec3 lTo = uLanternPos - pos;
+      float lD = length(lTo);
+      vec3 lDirPt = lTo / max(0.001, lD);
+      float ptDiff = max(0.0, (dot(nor, lDirPt) + 0.25) / 1.25);
+      float ptAtt = 1.65 / (0.12 + lD * lD * 2.4);
+
+      vec3 light = vec3(0.95, 0.96, 1.12) * wrapDiff * (0.22 + 0.78 * sh) * spotMask
+                 + vec3(0.28, 0.34, 0.52) * ao
+                 + vec3(1.55, 0.92, 0.32) * ptDiff * ptAtt;
+
+      col = albedo * light + rim * vec3(0.75, 0.82, 1.0);
+      if (mat > 8.5) col += pow(max(dot(nor, normalize(lKey - rd)), 0.0), 72.0) * 0.9;
+
+      // Blend horizon wood stage edges seamlessly into velvet backdrop
+      col = mix(skyCol, col, smoothstep(7.2, 2.2, length(pos.xz)));
+    }
+  }
+  return vec4(col, hitDepth);
+}`,
+  });
+
+  const { ctx } = Cine.canvas2d(stage, 2);
+
+  Cine.scene({
+    title: '10 · 手捏彩泥定格剧场',
+    duration: 10,
+    fps: 30,
+    frameKey: (t) => Math.floor(t * 12), // Authentic 12fps stop-motion holds
+    fonts: [`900 74px ${K.FONT_SANS}`, `600 17px ${K.FONT_MONO}`],
+    cues: [
+      { t: 0.55, sfx: 'clay_hop', gain: 0.65, pan: -0.35 },
+      { t: 1.75, sfx: 'clay_hop', gain: 0.65, pan: -0.2 },
+      { t: 2.95, sfx: 'clay_hop', gain: 0.68, pan: 0.0 },
+      { t: 4.15, sfx: 'clay_hop', gain: 0.68, pan: 0.18 },
+      { t: 5.35, sfx: 'clay_hop', gain: 0.72, pan: 0.32 },
+      { t: 6.45, sfx: 'star_chime', gain: 0.72, pan: 0.25 },
+    ],
+    render(t) {
+      const ts = stepTime(t, 12);
+
+      // Panoramic puppet-stage camera slowly tracks explorer & tilts gently
+      const camP = win(ts, 0, 10, E.inOutSine);
+      const ro = [lerp(-0.48, 0.28, camP), lerp(1.08, 0.96, camP), lerp(5.15, 4.72, win(ts, 0.5, 8.5, E.inOutCubic))];
+      const ta = [lerp(-0.12, 0.22, camP), 0.38, 0.0];
+
+      // 5 playful parabolic stone-to-knoll hops (0.5->6.5s) across the miniature creek path
+      const waypoints = [
+        [-1.48, -0.06, 0.45],
+        [-0.78, -0.20, 0.66],
+        [-0.24, -0.16, 0.58],
+        [0.28, -0.08, 0.44],
+        [0.74, 0.04, 0.32],
+        [0.92, 0.30, 0.16],
+      ];
+      let cx = waypoints[0][0];
+      let cy = waypoints[0][1];
+      let cz = waypoints[0][2];
+      let air = 0;
+
+      if (ts > 0.55) {
+        const hopSpan = 1.18;
+        const hopIdx = Math.min(4, Math.floor((ts - 0.55) / hopSpan));
+        const localP = clamp(((ts - 0.55) - hopIdx * hopSpan) / 0.85, 0, 1);
+        const a = waypoints[hopIdx];
+        const b = waypoints[hopIdx + 1];
+        cx = lerp(a[0], b[0], localP);
+        cz = lerp(a[2], b[2], localP);
+        const arc = localP > 0 && localP < 1 ? Math.sin(localP * Math.PI) * 0.34 : 0;
+        cy = lerp(a[1], b[1], localP) + arc;
+        air = clamp(arc * 2.6, 0, 1);
+      }
+
+      const sy = 1 + air * 0.17;
+      const sx = 1 - air * 0.08;
+      const lanternPos = [cx + 0.17, cy + 0.22 + Math.sin(ts * 6.0) * 0.015, cz + 0.14];
+
+      RM.render(ts, {
+        uRo: ro,
+        uTa: ta,
+        uCharPos: [cx, cy, cz],
+        uCharSq: [sx, sy],
+        uLanternPos: lanternPos,
+        uMoonSway: Math.sin(ts * 1.45) * 0.075,
+        uCloudSway: Math.sin(ts * 1.15 + 1.2) * 0.055,
+        uBoil: Math.floor(ts * 6),
+      });
+
+      // Clean centered theatrical title card suspended in upper velvet night gap
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      const tIn = win(ts, 0.65, 1.1, E.outCubic);
+      if (tIn > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = tIn;
+        const dy = lerp(18, 0, tIn);
+
+        ctx.shadowColor = 'rgba(8, 10, 22, 0.85)';
+        ctx.shadowBlur = 18;
+        ctx.fillStyle = '#fbbf24';
+        ctx.font = `700 16px ${K.FONT_MONO}`;
+        K.drawTrackingText(ctx, C.kicker, W * 0.5, 114 + dy, 4.0, 'center');
+
+        ctx.fillStyle = '#faf3e8';
+        ctx.font = `900 74px ${K.FONT_SANS}`;
+        ctx.textAlign = 'center';
+        ctx.fillText(C.title, W * 0.5, 194 + dy);
+
+        ctx.fillStyle = 'rgba(248, 240, 228, 0.78)';
+        ctx.font = `400 23px ${K.FONT_SANS}`;
+        K.drawTrackingText(ctx, C.sub, W * 0.5, 246 + dy, 1.5, 'center');
+        ctx.restore();
+      }
+
+      K.drawCornerSignature(ctx, C.brand, ts, 0.35);
+    },
+  });
+})();
+</script>
+</body>
+</html>

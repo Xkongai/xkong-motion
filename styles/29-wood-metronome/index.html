@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>29 · 胡桃木机械节拍器 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, inv, E } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    brandPlate: 'MAELZEL // 120 BPM ALLEGRO',
+    setTag: '01 · 游码滑锁 120 BPM · 定准叙事脉搏',
+    beatTag: '02 · 拍拍精准卡点 · 牢牢锁住注意力！',
+    kicker: 'RHYTHMIC MASTERY · 叙事控场力',
+    title: '黄金节奏感',
+    sub: '卡准每一拍情绪点 · 让观众看到最后一秒',
+    brand: '',
+  });
+
+  const stage = Cine.makeStage('#fbf7ef');
+  const { ctx } = Cine.canvas2d(stage, 1);
+
+  const T_START = 0.50;
+  const BEAT_TIMES = [0.75, 1.25, 1.75, 2.25, 2.75];
+
+  function drawMetronome3D(c, cx, cy, scale, t) {
+    c.save();
+    c.translate(cx, cy);
+    c.scale(scale, scale);
+
+    // Ground shadow
+    c.fillStyle = 'rgba(69, 26, 3, 0.18)';
+    c.beginPath(); c.ellipse(12, 318, 235, 36, 0, 0, Math.PI * 2); c.fill();
+
+    // 24K Brass Ball Feet
+    [-148, 156].forEach((fx) => {
+      c.fillStyle = '#fbbf24';
+      c.beginPath(); c.arc(fx, 304, 20, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = '#1c1917'; c.lineWidth = 4.5; c.stroke();
+    });
+
+    // Right-Side 3D Perspective Walnut Pyramid Facet + Wind-Up Brass Key!
+    c.fillStyle = '#451a03';
+    c.beginPath();
+    c.moveTo(64, -288);
+    c.lineTo(106, -268);
+    c.lineTo(224, 286);
+    c.lineTo(182, 298);
+    c.closePath();
+    c.fill();
+    c.strokeStyle = '#1c1917'; c.lineWidth = 5; c.lineJoin = 'round'; c.stroke();
+
+    // Brass Wind-Up Key on right side (winds during 0.05 -> 0.48s)
+    const windRot = inv(0.05, 0.48, t) * Math.PI * 2;
+    c.save();
+    c.translate(198, 165);
+    c.fillStyle = '#f59e0b';
+    c.fillRect(0, -7, 34, 14);
+    c.strokeRect(0, -7, 34, 14);
+    c.translate(38, 0);
+    c.scale(1, Math.max(0.25, Math.abs(Math.cos(windRot))));
+    c.fillStyle = '#fde047';
+    c.fill(K.roundRectPath(-14, -28, 28, 56, 12));
+    c.stroke(K.roundRectPath(-14, -28, 28, 56, 12));
+    c.restore();
+
+    // Main Front Truncated-Pyramid Walnut Body!
+    const wg = c.createLinearGradient(-185, -288, 185, 298);
+    wg.addColorStop(0, '#b45309');
+    wg.addColorStop(0.35, '#78350f');
+    wg.addColorStop(1, '#451a03');
+    c.fillStyle = wg;
+    c.beginPath();
+    c.moveTo(-64, -288);
+    c.lineTo(64, -288);
+    c.lineTo(182, 298);
+    c.lineTo(-182, 298);
+    c.closePath();
+    c.fill();
+    c.strokeStyle = '#1c1917'; c.lineWidth = 5.5; c.stroke();
+
+    // Top Walnut Pyramid Cap
+    c.fillStyle = '#92400e';
+    c.beginPath();
+    c.moveTo(-68, -288); c.lineTo(0, -335); c.lineTo(68, -288);
+    c.closePath(); c.fill(); c.stroke();
+
+    // Recessed Cream-and-Brass Tempo Scale Plate inside Pyramid Front!
+    c.fillStyle = '#fef3c7';
+    c.beginPath();
+    c.moveTo(-38, -242);
+    c.lineTo(38, -242);
+    c.lineTo(96, 158);
+    c.lineTo(-96, 158);
+    c.closePath();
+    c.fill();
+    c.strokeStyle = '#b45309'; c.lineWidth = 4; c.stroke();
+
+    // Tempo markings (60, 90, 120, 160, 200)
+    const marks = [[60, -185], [90, -110], [120, -28], [160, 52], [200, 122]];
+    c.font = `900 16px ${K.FONT_MONO}`;
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    marks.forEach(([bpm, my]) => {
+      c.fillStyle = bpm === 120 ? '#dc2626' : '#78350f';
+      c.fillRect(-42, my, 20, 3);
+      c.fillRect(22, my, 20, 3);
+      c.fillText(String(bpm), -58, my);
+    });
+
+    // Swinging Chrome Pendulum Rod + Sliding Trapezoidal 24K Gold Weight!
+    // At 120 BPM (period = 1.0s full cycle = 0.50s per beat!), peaks hit at 0.75, 1.25, 1.75, 2.25...
+    let rodAng = 0;
+    if (t >= T_START) {
+      rodAng = Math.sin((t - T_START) * Math.PI * 2) * 0.56; // ±32 deg!
+    }
+    const weightSlide = E.outBack(inv(0.08, 0.46, t), 1.3);
+    const weightR = lerp(-330, -205, weightSlide); // locks right onto 120 BPM!
+
+    c.save();
+    c.translate(0, 168); // Pivot inside lower Escapement Bay
+    c.rotate(rodAng);
+
+    // Gleaming Chrome Rod
+    c.strokeStyle = '#0f172a'; c.lineWidth = 14; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(0, 18); c.lineTo(0, -435); c.stroke();
+    c.strokeStyle = '#f8fafc'; c.lineWidth = 8;
+    c.beginPath(); c.moveTo(0, 18); c.lineTo(0, -435); c.stroke();
+
+    // Trapezoidal 24K Gold Sliding Weight!
+    c.save();
+    c.translate(0, weightR);
+    const gg = c.createLinearGradient(-34, -26, 34, 26);
+    gg.addColorStop(0, '#fef08a');
+    gg.addColorStop(0.5, '#f59e0b');
+    gg.addColorStop(1, '#b45309');
+    c.fillStyle = gg;
+    c.beginPath();
+    c.moveTo(-26, -26); c.lineTo(26, -26); c.lineTo(34, 26); c.lineTo(-34, 26);
+    c.closePath();
+    c.fill();
+    c.strokeStyle = '#0f172a'; c.lineWidth = 4; c.stroke();
+    c.restore();
+
+    c.restore();
+
+    // Lower Walnut Escapement Apron + Engraved 24K Brass Brand Plaque
+    c.fillStyle = '#5c2408';
+    c.beginPath();
+    c.moveTo(-148, 158); c.lineTo(148, 158); c.lineTo(182, 298); c.lineTo(-182, 298);
+    c.closePath(); c.fill();
+    c.strokeStyle = '#1c1917'; c.lineWidth = 5; c.stroke();
+
+    c.fillStyle = '#fbbf24';
+    c.fill(K.roundRectPath(-132, 208, 264, 42, 10));
+    c.strokeStyle = '#1c1917'; c.lineWidth = 3;
+    c.stroke(K.roundRectPath(-132, 208, 264, 42, 10));
+    c.fillStyle = '#451a03';
+    c.font = `900 13px ${K.FONT_MONO}`;
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(C.brandPlate, 0, 230);
+
+    c.restore();
+  }
+
+  Cine.scene({
+    title: '29 · 胡桃木机械节拍器',
+    duration: 6,
+    fps: 30,
+    fonts: [`900 142px ${K.FONT_SANS}`, `900 32px ${K.FONT_SANS}`, `800 20px ${K.FONT_MONO}`],
+    cues: [
+      { t: 0.10, sfx: 'lever_pull', gain: 0.82, pan: 0.2 },
+      { t: 0.75, sfx: 'metro_tick_hi', gain: 0.92, pan: 0.28 },
+      { t: 1.25, sfx: 'metro_tick_lo', gain: 0.90, pan: -0.28 },
+      { t: 1.75, sfx: 'metro_tick_hi', gain: 0.92, pan: 0.28 },
+      { t: 2.25, sfx: 'metro_tick_lo', gain: 0.92, pan: -0.28 },
+      { t: 2.28, sfx: 'star_chime', gain: 0.78, pan: 0 },
+      { t: 3.02, sfx: 'whoosh_up', gain: 0.76, pan: 0 },
+      { t: 3.60, sfx: 'orb_land', gain: 0.84, pan: -0.25 },
+    ],
+    setup() {},
+    render(t) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      const heroMoveU = E.inOutCubic(inv(2.96, 3.52, t));
+      const tyAlpha = E.outCubic(inv(3.36, 3.82, t));
+
+      const bg = ctx.createRadialGradient(960, 480, 90, 960, 540, 1220);
+      bg.addColorStop(0, '#ffffff');
+      bg.addColorStop(0.58, '#fbf7ef');
+      bg.addColorStop(1, '#efe4ce');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.strokeStyle = '#92400e'; ctx.lineWidth = 5;
+      ctx.stroke(K.roundRectPath(46, 42, W - 92, H - 84, 30));
+
+      const mx = lerp(960, 455, heroMoveU);
+      const my = lerp(510, 525, heroMoveU);
+      const ms = lerp(1.04, 0.88, heroMoveU);
+
+      // Vibrant Concentric Acoustic Pulse Arcs radiating on each 120BPM beat!
+      const waveCols = ['#ef4444', '#f59e0b', '#2563eb', '#10b981', '#ec4899'];
+      BEAT_TIMES.forEach((bt, idx) => {
+        const dt = t - bt;
+        if (dt <= 0 || dt > 0.75) return;
+        const u = dt / 0.75;
+        const side = idx % 2 === 0 ? 1 : -1;
+        ctx.save();
+        ctx.translate(mx, my - 65 * ms);
+        ctx.strokeStyle = waveCols[idx % waveCols.length];
+        ctx.globalAlpha = (1 - u) * 0.85;
+        ctx.lineWidth = 10 * (1 - u) + 2;
+        ctx.lineCap = 'round';
+        const rad = 180 + E.outQuart(u) * 340;
+        ctx.beginPath();
+        if (side > 0) ctx.arc(0, 0, rad, -0.65, 0.45);
+        else ctx.arc(0, 0, rad, Math.PI - 0.45, Math.PI + 0.65);
+        ctx.stroke();
+        ctx.restore();
+      });
+
+      drawMetronome3D(ctx, mx, my, ms, t);
+
+      if (t >= 0.14 && t < 2.92) {
+        const fade = Math.min(inv(0.14, 0.28, t), 1 - inv(2.75, 2.92, t));
+        const txt = t < 0.75 ? C.setTag : C.beatTag;
+        ctx.save();
+        ctx.globalAlpha = fade;
+        ctx.translate(960, 948);
+        ctx.font = `900 30px ${K.FONT_SANS}`;
+        const bw = ctx.measureText(txt).width + 88;
+        ctx.fillStyle = '#1c1917';
+        ctx.fill(K.roundRectPath(-bw / 2, -32, bw, 64, 32));
+        ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 3.5;
+        ctx.stroke(K.roundRectPath(-bw / 2, -32, bw, 64, 32));
+        ctx.fillStyle = '#fef08a';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(txt, 0, 2);
+        ctx.restore();
+      }
+
+      if (tyAlpha > 0.01) {
+        const rx = 855;
+        const slide = (1 - E.outExpo(inv(3.36, 3.92, t))) * 68;
+        ctx.save();
+        ctx.globalAlpha = tyAlpha;
+
+        ctx.fillStyle = '#dc2626';
+        ctx.fill(K.roundRectPath(rx + slide, 312, 430, 48, 24));
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `900 21px ${K.FONT_SANS}`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(C.kicker, rx + slide + 215, 337);
+
+        ctx.font = `900 142px ${K.FONT_SANS}`;
+        ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+        ctx.fillStyle = 'rgba(180, 83, 9, 0.16)';
+        ctx.fillText(C.title, rx + slide + 8, 536);
+        ctx.fillStyle = '#1c1917';
+        ctx.fillText(C.title, rx + slide, 528);
+
+        ['#ef4444', '#f59e0b', '#2563eb', '#10b981'].forEach((col, i) => {
+          ctx.fillStyle = col;
+          ctx.fill(K.roundRectPath(rx + slide + i * 184, 566, 168, 14, 7));
+        });
+
+        ctx.font = `800 34px ${K.FONT_SANS}`;
+        const sw = Math.min(930, ctx.measureText(C.sub).width + 88);
+        ctx.fillStyle = '#1c1917';
+        ctx.fill(K.roundRectPath(rx + slide, 622, sw, 68, 18));
+        ctx.fillStyle = '#fef08a';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(C.sub, rx + slide + sw * 0.5, 657);
+        ctx.restore();
+      }
+
+      if (!Cine.NOLABEL && C.brand) {
+        ctx.save();
+        ctx.globalAlpha = 0.55;
+        ctx.fillStyle = '#78350f';
+        ctx.font = `700 13px ${K.FONT_MONO}`;
+        K.drawTrackingText(ctx, C.brand, W - 80, H - 72, 1.5, 'right');
+        ctx.restore();
+      }
+    },
+  });
+})();
+</script>
+</body>
+</html>

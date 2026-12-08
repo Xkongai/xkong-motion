@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>22 · 黑胶唱机声浪 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, inv, win, E, spring } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    deckModel: 'STUDIO HI-FI // DIRECT DRIVE DD-24',
+    rpmTag: '33⅓ RPM · QUARTZ LOCK',
+    labelTop: 'SIDE A · 128 BPM',
+    labelSub: 'ANALOG SOUND',
+    dropBadge: 'STYLUS ON · 落针起奏',
+    hookLine1: '前奏一响 · 瞬间入戏',
+    hookLine2: '声画共振 · 情绪满格',
+    kicker: 'ACOUSTIC STUDIO · 声音美学',
+    title: '声浪研究所',
+    sub: '用高辨识度听觉锚点 · 留住每一次停留',
+    brand: '',
+  });
+
+  const stage = Cine.makeStage('#dbd3c5');
+  const { ctx } = Cine.canvas2d(stage, 1);
+
+  const ORNG = '#ff4d00';
+  const GOLD = '#fbbf24';
+  const CYAN = '#06b6d4';
+  const INK = '#16161a';
+
+  const T_DROP = 1.08;      // Diamond stylus touches spinning vinyl!
+  const T_SPECTRUM = 1.12;  // 64-bar radial spectrum erupts from grooves
+  const T_SHIFT0 = 3.16;    // Platter glides smoothly left to form asymmetric Braun Studio Hero!
+  const T_SHIFT1 = 3.82;
+
+  let VINYL_BASE = null;
+
+  function makeVinylDiscCanvas() {
+    const sz = 920;
+    const c = document.createElement('canvas');
+    c.width = sz;
+    c.height = sz;
+    const g = c.getContext('2d');
+    const cx = sz * 0.5, cy = sz * 0.5;
+    const R = 430;
+
+    // Outer cast aluminium platter rim with strobe dots
+    g.fillStyle = '#27272a';
+    g.beginPath(); g.arc(cx, cy, R + 24, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#a1a1aa'; g.lineWidth = 4; g.stroke();
+
+    for (let i = 0; i < 90; i++) {
+      const a = (i / 90) * Math.PI * 2;
+      g.fillStyle = i % 2 === 0 ? ORNG : '#e4e4e7';
+      g.beginPath();
+      g.arc(cx + Math.cos(a) * (R + 13), cy + Math.sin(a) * (R + 13), 3.2, 0, Math.PI * 2);
+      g.fill();
+    }
+
+    // Jet-black vinyl LP body
+    g.save();
+    g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.clip();
+    g.fillStyle = '#0c0c10';
+    g.fillRect(0, 0, sz, sz);
+
+    // Anisotropic conical-like vinyl specular sheen butterfly!
+    for (let k = 0; k < 2; k++) {
+      const baseA = k * Math.PI + 0.55;
+      for (let s = -18; s <= 18; s++) {
+        const a0 = baseA + s * 0.018;
+        const a1 = a0 + 0.022;
+        const inten = Math.exp(-(s * s) / 95) * 0.26;
+        g.fillStyle = `rgba(255, 255, 255, ${inten})`;
+        g.beginPath();
+        g.moveTo(cx, cy);
+        g.lineTo(cx + Math.cos(a0) * R, cy + Math.sin(a0) * R);
+        g.lineTo(cx + Math.cos(a1) * R, cy + Math.sin(a1) * R);
+        g.closePath();
+        g.fill();
+      }
+    }
+
+    // Concentric micro-grooves + track gap bands
+    for (let r = 162; r < R - 10; r += 4.5) {
+      const isGap = Math.abs(r - 245) < 3 || Math.abs(r - 335) < 3;
+      g.strokeStyle = isGap ? 'rgba(255,255,255,0.20)' : 'rgba(255,255,255,0.055)';
+      g.lineWidth = isGap ? 2.2 : 1.0;
+      g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.stroke();
+    }
+    g.restore();
+
+    // Vibrant Braun Sunset-Orange & Warm Cream Center Record Label
+    g.fillStyle = ORNG;
+    g.beginPath(); g.arc(cx, cy, 148, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#fffbeb';
+    g.beginPath(); g.arc(cx, cy, 118, 0, Math.PI * 2); g.lineTo(cx, cy);
+    // Half-split Dieter Rams graphic label!
+    g.save();
+    g.beginPath(); g.arc(cx, cy, 142, 0, Math.PI * 2); g.clip();
+    g.fillStyle = ORNG;
+    g.fillRect(cx - 150, cy - 150, 300, 150);
+    g.fillStyle = '#fff8eb';
+    g.fillRect(cx - 150, cy, 300, 150);
+
+    g.fillStyle = '#ffffff';
+    g.font = `900 20px ${K.FONT_MONO}`;
+    g.textAlign = 'center';
+    g.fillText(C.labelTop, cx, cy - 54);
+
+    g.fillStyle = INK;
+    g.font = `900 22px ${K.FONT_MONO}`;
+    g.fillText(C.labelSub, cx, cy + 72);
+    g.restore();
+
+    g.strokeStyle = INK; g.lineWidth = 4;
+    g.beginPath(); g.arc(cx, cy, 144, 0, Math.PI * 2); cStroke(g);
+
+    // Center brass spindle pin
+    g.fillStyle = '#fde68a';
+    g.beginPath(); g.arc(cx, cy, 18, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = INK; g.lineWidth = 3.5; g.stroke();
+    g.fillStyle = INK;
+    g.beginPath(); g.arc(cx, cy, 5, 0, Math.PI * 2); g.fill();
+
+    return c;
+  }
+  function cStroke(g) { g.stroke(); }
+
+  function drawVUMeter(c, x, y, w, h, label, needleNorm) {
+    c.save();
+    // Recessed warm backlit amber analog VU meter window
+    c.fillStyle = '#18181b';
+    c.fill(K.roundRectPath(x, y, w, h, 16));
+
+    const glow = c.createRadialGradient(x + w * 0.5, y + h * 0.85, 10, x + w * 0.5, y + h * 0.6, w * 0.7);
+    glow.addColorStop(0, '#fef08a');
+    glow.addColorStop(0.55, '#fde68a');
+    glow.addColorStop(1, '#f59e0b');
+    c.fillStyle = glow;
+    c.fill(K.roundRectPath(x + 10, y + 10, w - 20, h - 20, 10));
+
+    // Scale arc & redline zone
+    const pivX = x + w * 0.5;
+    const pivY = y + h + 28;
+    const arcR = h * 0.98;
+
+    c.strokeStyle = '#18181b';
+    c.lineWidth = 3;
+    c.beginPath();
+    c.arc(pivX, pivY, arcR, -Math.PI * 0.76, -Math.PI * 0.38);
+    c.stroke();
+
+    c.strokeStyle = ORNG;
+    c.lineWidth = 7;
+    c.beginPath();
+    c.arc(pivX, pivY, arcR, -Math.PI * 0.38, -Math.PI * 0.24);
+    c.stroke();
+
+    // Ticks
+    for (let i = 0; i <= 10; i++) {
+      const a = lerp(-Math.PI * 0.76, -Math.PI * 0.24, i / 10);
+      c.strokeStyle = i >= 7 ? ORNG : '#18181b';
+      c.lineWidth = i % 2 === 0 ? 2.5 : 1.5;
+      c.beginPath();
+      c.moveTo(pivX + Math.cos(a) * (arcR - 10), pivY + Math.sin(a) * (arcR - 10));
+      c.lineTo(pivX + Math.cos(a) * (arcR + 6), pivY + Math.sin(a) * (arcR + 6));
+      c.stroke();
+    }
+
+    c.fillStyle = '#18181b';
+    c.font = `900 18px ${K.FONT_MONO}`;
+    c.textAlign = 'left';
+    c.fillText(label, x + 22, y + 36);
+    c.fillStyle = ORNG;
+    c.textAlign = 'right';
+    c.fillText('PEAK +3dB', x + w - 22, y + 36);
+
+    // Clip to meter window for pivoting red-tipped needle!
+    c.save();
+    c.clip(K.roundRectPath(x + 10, y + 10, w - 20, h - 20, 10));
+    const nAng = lerp(-Math.PI * 0.75, -Math.PI * 0.25, clamp(needleNorm, 0, 1.05));
+    c.strokeStyle = '#dc2626';
+    c.lineWidth = 3.5;
+    c.beginPath();
+    c.moveTo(pivX, pivY);
+    c.lineTo(pivX + Math.cos(nAng) * (arcR + 18), pivY + Math.sin(nAng) * (arcR + 18));
+    c.stroke();
+
+    c.fillStyle = '#18181b';
+    c.beginPath(); c.arc(pivX, y + h - 8, 22, Math.PI, 0); c.fill();
+    c.restore();
+    c.restore();
+  }
+
+  function drawTonearm(c, pivotX, pivotY, swingU, needleDownU) {
+    // Metallic S-shaped tonearm pivoting from upper-right turret onto outer vinyl groove
+    const angle = lerp(-0.34, 0.14, swingU);
+    c.save();
+    c.translate(pivotX, pivotY);
+
+    // Gimbal base turret
+    c.fillStyle = '#27272a';
+    c.beginPath(); c.arc(0, 0, 58, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#d4d4d8'; c.lineWidth = 4; c.stroke();
+    c.fillStyle = '#e4e4e7';
+    c.beginPath(); c.arc(0, 0, 34, 0, Math.PI * 2); c.fill();
+
+    c.rotate(angle);
+
+    // Counterweight at rear
+    c.fillStyle = '#3f3f46';
+    c.fill(K.roundRectPath(-26, -108, 52, 64, 8));
+    c.strokeStyle = '#18181b'; c.lineWidth = 3;
+    c.stroke(K.roundRectPath(-26, -108, 52, 64, 8));
+
+    // Drop shadow of tonearm on deck/platter
+    const shadowOff = lerp(26, 8, needleDownU);
+    c.strokeStyle = 'rgba(0,0,0,0.28)';
+    c.lineWidth = 16;
+    c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(shadowOff, -30 + shadowOff);
+    c.bezierCurveTo(shadowOff + 25, 160 + shadowOff, shadowOff - 55, 310 + shadowOff, shadowOff - 40, 465 + shadowOff);
+    c.stroke();
+
+    // Brushed chrome S-curve arm tube
+    c.strokeStyle = '#f4f4f5';
+    c.lineWidth = 14;
+    c.beginPath();
+    c.moveTo(0, -30);
+    c.bezierCurveTo(25, 160, -55, 310, -40, 465);
+    c.stroke();
+    c.strokeStyle = '#52525b';
+    c.lineWidth = 3;
+    c.stroke();
+
+    // Headshell + orange stylus cartridge tip
+    c.translate(-40, 465);
+    c.rotate(-0.22);
+    c.fillStyle = '#18181b';
+    c.fill(K.roundRectPath(-20, -8, 40, 68, 6));
+    c.fillStyle = ORNG;
+    c.fillRect(-10, 46, 20, 18);
+    c.restore();
+  }
+
+  Cine.scene({
+    title: '22 · 黑胶唱机声浪',
+    duration: 6,
+    fps: 30,
+    fonts: [`900 132px ${K.FONT_SANS}`, `900 56px ${K.FONT_SANS}`, `900 22px ${K.FONT_MONO}`],
+    cues: [
+      { t: 0.08, sfx: 'vhs_insert', gain: 0.72, pan: -0.1 },
+      { t: 1.08, sfx: 'needle_drop', gain: 0.94, pan: 0.15 },
+      { t: 1.52, sfx: 'swiss_slam', gain: 0.76, pan: -0.2 },
+      { t: 2.18, sfx: 'swiss_slam', gain: 0.80, pan: 0.2 },
+      { t: 3.16, sfx: 'whoosh_up', gain: 0.72, pan: 0 },
+      { t: 3.82, sfx: 'orb_land', gain: 0.86, pan: 0.25 },
+    ],
+    setup() {
+      VINYL_BASE = makeVinylDiscCanvas();
+    },
+    render(t) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      // Warm Walnut Studio Plinth + Brushed Anodized Champagne-Aluminum Turntable Top Plate!
+      ctx.fillStyle = '#7c2d12';
+      ctx.fillRect(0, 0, W, H);
+
+      const deckG = ctx.createLinearGradient(0, 0, W, H);
+      deckG.addColorStop(0.0, '#ede7db');
+      deckG.addColorStop(0.5, '#dfd7c7');
+      deckG.addColorStop(1.0, '#cdc3b0');
+      ctx.fillStyle = deckG;
+      ctx.fill(K.roundRectPath(28, 28, W - 56, H - 56, 28));
+      ctx.strokeStyle = '#18181b';
+      ctx.lineWidth = 6;
+      ctx.stroke(K.roundRectPath(28, 28, W - 56, H - 56, 28));
+
+      // Top industrial header engraving
+      ctx.fillStyle = '#18181b';
+      ctx.font = `900 20px ${K.FONT_MONO}`;
+      ctx.textAlign = 'left';
+      ctx.fillText(C.deckModel, 72, 78);
+
+      ctx.fillStyle = t >= T_DROP ? ORNG : '#52525b';
+      ctx.beginPath(); ctx.arc(W - 348, 71, 8, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#18181b';
+      ctx.fillText(C.rpmTag, W - 328, 78);
+
+      // Platter glides smoothly from Center-Left (710, 556) -> Left Hero Position (420, 556) during Act 4!
+      const shiftU = E.inOutCubic(inv(T_SHIFT0, T_SHIFT1, t));
+      const platX = lerp(710, 420, shiftU);
+      const platY = 556;
+      const platScale = lerp(1.0, 0.78, shiftU);
+
+      // Platter spin angle (accelerates 0..0.6s, then steady 33.3 RPM!)
+      const spinAngle = t < 0.6 ? 1.8 * t * t : 1.8 * 0.36 + (t - 0.6) * 2.2;
+      const dropEntry = spring(t + 0.04, { k: 260, c: 17 });
+
+      ctx.save();
+      ctx.translate(platX, platY);
+      ctx.scale(platScale * clamp(dropEntry, 0.2, 1.08), platScale * clamp(dropEntry, 0.2, 1.08));
+
+      // Radial 64-Bar Equalizer Spectrum + Sonic Ripple Rings Erupting Out of Vinyl Grooves!
+      if (t >= T_SPECTRUM) {
+        const dt = t - T_SPECTRUM;
+        const specIn = E.outQuart(clamp(dt / 0.32, 0, 1));
+        const bars = 64;
+        for (let i = 0; i < bars; i++) {
+          const a = (i / bars) * Math.PI * 2 + t * 0.45;
+          const wave = 0.3 + 0.7 * Math.abs(Math.sin(t * 9.5 + i * 0.38) * Math.cos(t * 5.2 - i * 0.22));
+          const len = (24 + wave * 96) * specIn * lerp(1.0, 0.65, shiftU);
+          const r0 = 458;
+          ctx.strokeStyle = i % 3 === 0 ? ORNG : i % 3 === 1 ? GOLD : CYAN;
+          ctx.lineWidth = 8;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
+          ctx.lineTo(Math.cos(a) * (r0 + len), Math.sin(a) * (r0 + len));
+          ctx.stroke();
+        }
+
+        // Initial needle-drop shockwave
+        if (dt < 0.58) {
+          const rk = dt / 0.58;
+          ctx.strokeStyle = `rgba(255, 77, 0, ${0.9 * (1 - rk)})`;
+          ctx.lineWidth = 8 * (1 - rk) + 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, 380 + rk * 360, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+
+      // Draw spinning vinyl record
+      ctx.save();
+      ctx.rotate(spinAngle);
+      ctx.drawImage(VINYL_BASE, -460, -460);
+      ctx.restore();
+
+      // Draw Chrome S-Tonearm & Cartridge
+      const swingU = E.inOutCubic(inv(0.32, 0.96, t));
+      const downU = E.outBounce ? E.outCubic(inv(0.94, T_DROP, t)) : inv(0.94, T_DROP, t);
+      drawTonearm(ctx, 485, -335, swingU, downU);
+      ctx.restore();
+
+      // Right-Side Instrument Deck (Act 1..3: exits cleanly by 3.36s BEFORE Act 4 Hero enters -> zero ghost overlap!)
+      const preOut = E.inCubic(inv(3.04, 3.36, t));
+      if (preOut < 0.99) {
+        ctx.save();
+        ctx.globalAlpha = 1 - preOut;
+        ctx.translate(preOut * 70, 0);
+        const rx = 1340;
+        const beat = t >= T_DROP ? 0.58 + 0.36 * Math.abs(Math.sin((t - T_DROP) * 11.0)) : 0.06;
+        const beatR = t >= T_DROP ? 0.52 + 0.40 * Math.abs(Math.cos((t - T_DROP) * 9.5 + 0.6)) : 0.05;
+
+        drawVUMeter(ctx, rx, 145, 480, 195, 'CH-L // ANALOG VU', beat);
+        drawVUMeter(ctx, rx, 365, 480, 195, 'CH-R // ANALOG VU', beatR);
+
+        // Stylus drop status pill + kinetic beat hooks on lower right
+        if (t >= T_DROP) {
+          const p1 = spring(t - T_DROP, { k: 300, c: 16 });
+          ctx.save();
+          ctx.translate(rx + 240, 636);
+          ctx.scale(clamp(p1, 0.1, 1.15), clamp(p1, 0.1, 1.15));
+          ctx.fillStyle = ORNG;
+          ctx.fill(K.roundRectPath(-240, -30, 480, 60, 14));
+          ctx.fillStyle = '#ffffff';
+          ctx.font = `900 26px ${K.FONT_SANS}`;
+          ctx.textAlign = 'center';
+          ctx.fillText(C.dropBadge, 0, 9);
+          ctx.restore();
+        }
+
+        if (t >= 1.48) {
+          const p2 = spring(t - 1.48, { k: 280, c: 16 });
+          ctx.fillStyle = INK;
+          ctx.font = `900 50px ${K.FONT_SANS}`;
+          ctx.textAlign = 'left';
+          ctx.fillText(C.hookLine1, rx, lerp(790, 762, clamp(p2, 0, 1)));
+        }
+        if (t >= 2.14) {
+          const p3 = spring(t - 2.14, { k: 280, c: 16 });
+          ctx.fillStyle = ORNG;
+          ctx.font = `900 50px ${K.FONT_SANS}`;
+          ctx.textAlign = 'left';
+          ctx.fillText(C.hookLine2, rx, lerp(878, 848, clamp(p3, 0, 1)));
+        }
+        ctx.restore();
+      }
+
+      // Act 4: Asymmetric Hi-Fi Studio Hero Deck (enters cleanly at 3.38..3.85s after pre-deck clears!)
+      const heroIn = E.outQuart(inv(3.38, 3.86, t));
+      if (heroIn > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = heroIn;
+        const hx = 975;
+        const slideX = lerp(72, 0, heroIn);
+
+        // Live stereo compact VU meters along top of right hero column
+        const vuL = 0.62 + 0.30 * Math.abs(Math.sin(t * 8.5));
+        const vuR = 0.58 + 0.32 * Math.abs(Math.cos(t * 7.8));
+        drawVUMeter(ctx, hx + slideX, 175, 395, 165, 'LEFT VU', vuL);
+        drawVUMeter(ctx, hx + 418 + slideX, 175, 395, 165, 'RIGHT VU', vuR);
+
+        ctx.fillStyle = ORNG;
+        ctx.font = `900 24px ${K.FONT_MONO}`;
+        K.drawTrackingText(ctx, C.kicker, hx + slideX, 430, 4.0, 'left');
+
+        const titleSz = K.fitTextSize(ctx, C.title, 820, 136, 900, K.FONT_SANS, 64);
+        ctx.font = `900 ${titleSz}px ${K.FONT_SANS}`;
+        ctx.textAlign = 'left';
+        ctx.fillStyle = 'rgba(255, 77, 0, 0.22)';
+        ctx.fillText(C.title, hx + slideX + 8, 578);
+        ctx.fillStyle = INK;
+        ctx.fillText(C.title, hx + slideX, 570);
+
+        // Tactile orange CTA bar
+        ctx.font = `800 31px ${K.FONT_SANS}`;
+        const sw = Math.min(815, ctx.measureText(C.sub).width + 72);
+        ctx.fillStyle = INK;
+        ctx.fill(K.roundRectPath(hx + slideX + 6, 638 + 6, sw, 68, 14));
+        ctx.fillStyle = ORNG;
+        ctx.fill(K.roundRectPath(hx + slideX, 638, sw, 68, 14));
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.fillText(C.sub, hx + slideX + sw * 0.5, 683);
+
+        // Live 27-bar horizontal equalizer strip below subtitle
+        for (let i = 0; i < 27; i++) {
+          const amp = 0.2 + 0.8 * Math.abs(Math.sin(t * 8 + i * 0.45));
+          const bh = 18 + amp * 76;
+          ctx.fillStyle = i % 4 === 0 ? ORNG : INK;
+          ctx.fill(K.roundRectPath(hx + slideX + i * 30, 845 - bh, 18, bh, 5));
+        }
+        ctx.restore();
+      }
+
+      if (!Cine.NOLABEL && C.brand) {
+        ctx.save();
+        ctx.globalAlpha = 0.6;
+        ctx.fillStyle = INK;
+        ctx.font = `700 13px ${K.FONT_MONO}`;
+        K.drawTrackingText(ctx, C.brand, W - 56, H - 52, 1.5, 'right');
+        ctx.restore();
+      }
+    },
+  });
+})();
+</script>
+</body>
+</html>

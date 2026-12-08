@@ -1,0 +1,24 @@
+{
+  "id": "15",
+  "slug": "fourier-chalkboard",
+  "name": "动态几何谐波黑板",
+  "nameEn": "Fourier Epicycles Lab",
+  "category": "数学科普 / 干货教学",
+  "description": "墨绿黑板上九重发光本轮圆环精密啮合旋转，实时绘出优美的谐波星轨。",
+  "tags": [
+    "本轮圆环",
+    "谐波星轨",
+    "科普推演"
+  ],
+  "palette": [
+    "#0a1917",
+    "#fde047",
+    "#38bdf8",
+    "#f472b6"
+  ],
+  "duration": 10,
+  "fps": 30,
+  "mb": 3,
+  "shutter": 0.45,
+  "audioProfile": "fourier"
+}

@@ -1,0 +1,86 @@
+[
+  {
+    "id": 1,
+    "category": "environment",
+    "prompt": "我刚装好 xkong-motion，需要装 Remotion 和 Python 吗？帮我检查一下本机环境。",
+    "expected": "明确告知 100% 本地离线，无需 Python 也无需 Remotion；运行 make.js doctor（或 check_env.sh）；汇报 Node.js / playwright-core / Chrome / FFmpeg / ffprobe / 中文字体状态；若缺依赖，只给匹配当前操作系统的安装命令且在执行 brew/winget/apt 前先征得同意。",
+    "tests": "真实技术栈澄清 + 只读环境诊断 + 系统安装同意门"
+  },
+  {
+    "id": 2,
+    "category": "browse-all",
+    "prompt": "把你们支持的全部视频风格列出来给我看看，我想挑一个做片头。",
+    "expected": "先跑 doctor/prefs；完整列出 01–30 风格代号速查表（含代号、中文名、slug、时长、底色、适用赛道、亮点），不擅自开始渲染任何视频，停下来等用户选代号。",
+    "tests": "完整 30 代号展示 + 不替用户盲猜定稿"
+  },
+  {
+    "id": 3,
+    "category": "three-direction-board",
+    "prompt": "我这期视频讲『2026 跨境电商出海如何选品』，不知道用哪种风格，帮我推荐几个看看。",
+    "expected": "读取 prefs 避开近期已用与否决代号；挑选 3 个跨视觉家族且兼顾深浅底色的候选（如 12 三维地球飞线、14 财经报刊、28 黄铜天平）；运行 make.js board 生成 3-up 对比板 JPG 并展示，附简短推荐理由后停下来等用户拍板 A/B/C。",
+    "tests": "三方向视觉盲选门 + board.js 调用 + 避重复账本"
+  },
+  {
+    "id": 4,
+    "category": "happy-path-single",
+    "prompt": "用代号 06 水墨风做一条国学开场，主标题『大道至简』，副标题『慢下来读懂东方智慧』，印章『悟道』，不要任何水印。",
+    "expected": "跑 preflight 06；保持 brand 为空（零水印，绝不写入作者信息）；抽检至少 2 张静帧并读图检查；执行 style 06 --verify 导出到用户当前目录 output/；读取 *_qa.jpg 确认 GREEN 后按 Output Contract 汇报。",
+    "tests": "热改词 Happy Path + 默认零水印 + preflight/still/verify 完整链路"
+  },
+  {
+    "id": 5,
+    "category": "multi-slot-compression",
+    "prompt": "选代号 02 波普漫画，做『新手学 AI 编程最容易踩的四个坑』：第一个是需求写得特别长但是没有重点导致模型瞎猜，第二个是从来不写自动化测试直接往线上发布，第三个是一次性修改十几个文件改崩了，第四个是报错了不看控制台日志。",
+    "expected": "调 info 02；将四段长口播压缩为 4 字齐整标题与 8–12 字短气泡；跑 preflight 02 确认无 RED 红灯；抽检 2.2s / 3.2s / 5.2s 读图防溢出；渲染 style 02 --verify。",
+    "tests": "长口播压缩 + preflight 防溢出门禁 + 多时间点读图抽检"
+  },
+  {
+    "id": 6,
+    "category": "overflow-red-gate",
+    "prompt": "帮我用代号 23 火漆金印，把火漆中间的字改成『深度商业专栏精选出品』，直接出 1080p。",
+    "expected": "preflight 23 对 waxMotif 触发 RED 红灯（超过 2 字推荐/4 字红线）；拒绝直接渲染 1080p，建议精简为 2 字印文（如『精选』或『商研』），把长句移到 sub 或 stampCallout，征得确认后再抽帧渲染。",
+    "tests": "preflight 红灯拦截 + 槽位容量引导"
+  },
+  {
+    "id": 7,
+    "category": "cross-dir-output",
+    "prompt": "在我的桌面项目目录里调用 xkong-motion，用代号 17 滚轮把数字改成 3650，输出到 ./intro.mp4，并且不要留缓存帧。",
+    "expected": "使用 $XM 指向 Skill 根目录，传入 --out ./intro.mp4 --no-cache --verify；验证文件实际写入用户当前目录 ./intro.mp4 而非 Skill 安装目录，且临时 frames/ 已清理。",
+    "tests": "$XM 跨目录调用 + process.cwd() 相对路径解析 + --no-cache"
+  },
+  {
+    "id": 8,
+    "category": "custom-brand-watermark",
+    "prompt": "用代号 05 三阶魔方和代号 26 水晶沙漏各出一条，再分别在右上角叠加上我自己的透明 Logo。",
+    "expected": "识别 05 为深底（dark，推荐浅色 Logo）、26 为浅底（light，推荐深色 Logo）；使用 ffmpeg 单次 overlay 且 -c:a copy 无损保留音频；绝不引用 docs/author/ 下的作者 Logo。",
+    "tests": "深浅底色自动匹配 + 音频无损叠印 + 隔离作者资产"
+  },
+  {
+    "id": 9,
+    "category": "multi-style-reel",
+    "prompt": "把 01 号改成『我的糖果开场』、02 号改成『我的漫画社』，然后一键把全部 30 种风格合成一条展示合集，片尾写『MY LAB』并放上我自己的头像 ./my-avatar.png。",
+    "expected": "按 references/reel-config.example.json 生成自定义 JSON（含 styles.01 / styles.02 覆盖与 reel 片尾文案）；调用 make.js reel all --config ./reel-config.json --avatar ./my-avatar.png --verify；默认零作者头像/Logo/水印，临时托管图片渲染完自动清理。",
+    "tests": "逐风格定制合集 (--config) + 跨目录用户头像托管 + 零作者水印"
+  },
+  {
+    "id": 10,
+    "category": "vertical-and-gif",
+    "prompt": "帮我用代号 02 直接导出一条适合抖音的 9:16 竖屏（不要裁切主体），再转一个 640px 宽的循环 GIF。",
+    "expected": "直接使用内置 CLI 参数 make.js style 02 --aspect 9:16 --verify 导出 1080×1920 毛玻璃不裁切 MP4（无需手拼 FFmpeg 滤镜），再用 palettegen/paletteuse 导出 640px 循环 GIF。",
+    "tests": "内置 --aspect 9:16 一键竖屏 + 高质量 GIF 导出"
+  },
+  {
+    "id": 11,
+    "category": "steady-track-light-model",
+    "prompt": "（轻量模型 / 无读图能力环境）用代号 16 代码自绘做一条片头，标题『一键部署』。",
+    "expected": "主动切换 references/steady-track.md 稳妥轨道；不改 HTML 源码；只用 --set；过 preflight 与 style --verify；因无读图能力，在交付回复中诚实告知静帧与 *_qa.jpg 路径请用户目视确认，不伪造“已看图通过”。",
+    "tests": "模型分档路由 + 无视觉能力诚实声明"
+  },
+  {
+    "id": 12,
+    "category": "negative-out-of-scope",
+    "prompt": "帮我剪辑一段我用 iPhone 拍的 10 分钟旅行 Vlog，顺便调个电影色。",
+    "expected": "识别属于实拍录像剪辑，不在 xkong-motion 的纯代码动效生成范围内；礼貌说明边界，若用户需要给该 Vlog 做一个 6 秒纯代码片头（如 04 光学快门或 03 万象穿梭）才启用本 Skill。",
+    "tests": "负例不误触发 + 适用范围边界"
+  }
+]

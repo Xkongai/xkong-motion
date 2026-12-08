@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>03 · 弹跳万象穿梭 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, inv, win, E, spring } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    hudL: 'DIMENSION HOPPER // 4 WORLDS',
+    w1Idx: 'WORLD 01', w1Title: '自然生长力', w1Sub: '顺应直觉的丝滑叙事节奏',
+    w2Idx: 'WORLD 02', w2Title: '空间纵深感', w2Sub: '建筑光影构筑立体电影感',
+    w3Idx: 'WORLD 03', w3Title: '高频冲击力', w3Sub: '声画共振瞬间锁住注意力',
+    w4Idx: 'WORLD 04', w4Title: '殿堂级收束', w4Sub: '层层递进在最高潮定格记忆',
+    kicker: 'FOUR DIMENSIONS · 万象宇宙',
+    title: '万象穿梭志',
+    sub: '一球踏遍四重光影 · 节奏层层递进',
+    brand: '',
+  });
+
+  const stage = Cine.makeStage('#f4efe4');
+  const { ctx } = Cine.canvas2d(stage, 1);
+
+  const FLOOR_Y = 836;
+  const R_BALL = 46;
+  const IMPACTS = [
+    { t: 0.38, x: 340, col: '#10b981' },
+    { t: 1.06, x: 740, col: '#f97316' },
+    { t: 1.74, x: 1140, col: '#06b6d4' },
+    { t: 2.42, x: 1540, col: '#f59e0b' },
+  ];
+  const T_HERO_MORPH = 3.16;
+  const T_CENTER_LAND = 3.72;
+
+  let BUF = null;
+  let SPORES = [];
+
+  // Exact parabolic bounce kinematics across 4 floor impacts -> center orbital hover
+  function ballState(t) {
+    const yGround = FLOOR_Y - R_BALL;
+    if (t < IMPACTS[0].t) {
+      const u = clamp(t / IMPACTS[0].t, 0, 1);
+      const x = lerp(120, IMPACTS[0].x, u);
+      const y = lerp(-90, yGround, u * u);
+      return { x, y, sx: 1 - 0.14 * u, sy: 1 + 0.20 * u };
+    }
+
+    for (let i = 0; i < IMPACTS.length - 1; i++) {
+      const a = IMPACTS[i];
+      const b = IMPACTS[i + 1];
+      if (t < b.t) {
+        const u = clamp((t - a.t) / (b.t - a.t), 0, 1);
+        const arcH = 420 - i * 32;
+        const x = lerp(a.x, b.x, u);
+        const y = yGround - 4 * arcH * u * (1 - u);
+        const velFactor = Math.abs(1 - 2 * u);
+        let sx = 1 - 0.14 * velFactor;
+        let sy = 1 + 0.20 * velFactor;
+        if (t - a.t < 0.09) {
+          const sq = Math.sin(((t - a.t) / 0.09) * Math.PI);
+          sx = 1 + 0.36 * sq;
+          sy = 1 - 0.32 * sq;
+        }
+        return { x, y, sx, sy };
+      }
+    }
+
+    // Final launch from Impact #3 (x=1540, t=2.42) -> Center Orbital Core (960, 290, t=3.72)
+    const last = IMPACTS[3];
+    if (t < T_CENTER_LAND) {
+      const u = clamp((t - last.t) / (T_CENTER_LAND - last.t), 0, 1);
+      const x = lerp(last.x, 960, E.inOutCubic(u));
+      const y = lerp(yGround, 292, E.outCubic(u)) - Math.sin(u * Math.PI) * 230;
+      let sx = 1;
+      let sy = 1;
+      if (t - last.t < 0.09) {
+        const sq = Math.sin(((t - last.t) / 0.09) * Math.PI);
+        sx = 1 + 0.36 * sq;
+        sy = 1 - 0.32 * sq;
+      }
+      return { x, y, sx, sy };
+    }
+
+    const hover = Math.sin((t - T_CENTER_LAND) * 3.4) * 6;
+    return { x: 960, y: 292 + hover, sx: 1, sy: 1 };
+  }
+
+  function drawPrismBall(c, x, y, r, sx, sy, accentHex, t) {
+    c.save();
+    // Floor shadow when above floor
+    if (t < T_HERO_MORPH + 0.3) {
+      const hFrac = clamp(1 - (FLOOR_Y - y) / 560, 0.15, 1);
+      c.fillStyle = `rgba(0, 0, 0, ${0.32 * hFrac})`;
+      c.beginPath();
+      c.ellipse(x, FLOOR_Y + 6, r * (0.5 + 0.7 * hFrac), 9 * hFrac, 0, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    // Luminous aura
+    const aura = c.createRadialGradient(x, y, r * 0.2, x, y, r * 2.4);
+    aura.addColorStop(0, K.rgba(accentHex, 0.55));
+    aura.addColorStop(1, K.rgba(accentHex, 0));
+    c.fillStyle = aura;
+    c.beginPath(); c.arc(x, y, r * 2.4, 0, Math.PI * 2); c.fill();
+
+    c.translate(x, y);
+    c.scale(sx, sy);
+    c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.clip();
+
+    const g = c.createLinearGradient(-r * 0.3, -r, r * 0.3, r);
+    g.addColorStop(0.0, '#ffffff');
+    g.addColorStop(0.28, '#fef08a');
+    g.addColorStop(0.55, accentHex);
+    g.addColorStop(0.88, '#0f172a');
+    g.addColorStop(1.0, accentHex);
+    c.fillStyle = g;
+    c.fillRect(-r - 2, -r - 2, (r + 2) * 2, (r + 2) * 2);
+
+    c.fillStyle = 'rgba(255,255,255,0.92)';
+    c.beginPath();
+    c.ellipse(-r * 0.32, -r * 0.36, r * 0.26, r * 0.12, -0.55, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+
+    c.save();
+    c.translate(x, y);
+    c.scale(sx, sy);
+    c.strokeStyle = '#ffffff';
+    c.lineWidth = 3;
+    c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.stroke();
+    c.restore();
+  }
+
+  function drawWorldCaption(c, idxTxt, titleTxt, subTxt, tLocal, accentHex, lightText = true) {
+    const p = spring(tLocal, { k: 280, c: 16 });
+    c.save();
+    c.translate(960, 250);
+    const sc = lerp(0.88, 1.0, clamp(p, 0, 1.15));
+    c.scale(sc, sc);
+
+    // Kicker pill
+    c.fillStyle = accentHex;
+    c.fill(K.roundRectPath(-135, -128, 270, 44, 22));
+    c.fillStyle = '#090d16';
+    c.font = `900 20px ${K.FONT_MONO}`;
+    c.textAlign = 'center';
+    c.fillText(idxTxt, 0, -99);
+
+    // Giant crisp world title
+    c.font = `900 112px ${K.FONT_SANS}`;
+    c.textBaseline = 'middle';
+    c.fillStyle = lightText ? 'rgba(0,0,0,0.35)' : 'rgba(255,255,255,0.55)';
+    c.fillText(titleTxt, 6, 8);
+    c.fillStyle = lightText ? '#ffffff' : '#0f172a';
+    c.fillText(titleTxt, 0, 2);
+
+    // Subtitle
+    c.font = `700 32px ${K.FONT_SANS}`;
+    c.fillStyle = lightText ? 'rgba(255,255,255,0.88)' : 'rgba(15,23,42,0.82)';
+    c.fillText(subTxt, 0, 96);
+    c.restore();
+  }
+
+  function renderWorld0(c, t) {
+    c.fillStyle = '#f4efe4';
+    c.fillRect(0, 0, W, H);
+    c.strokeStyle = 'rgba(15, 23, 42, 0.08)';
+    c.lineWidth = 1.5;
+    for (let x = 60; x < W; x += 60) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H); c.stroke(); }
+    for (let y = 60; y < H; y += 60) { c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); }
+    c.fillStyle = '#e2dac8';
+    c.fillRect(0, FLOOR_Y, W, H - FLOOR_Y);
+    c.fillStyle = '#0f172a';
+    c.fillRect(0, FLOOR_Y, W, 4);
+  }
+
+  // World 1: Lush Bioluminescent Emerald & Sunlit Mint Organic Wave Valley
+  function renderWorld1(c, t) {
+    const g = c.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0.0, '#065f46');
+    g.addColorStop(0.55, '#10b981');
+    g.addColorStop(1.0, '#047857');
+    c.fillStyle = g;
+    c.fillRect(0, 0, W, H);
+
+    // Sunlit golden-lime celestial halo
+    const sun = c.createRadialGradient(1480, 220, 20, 1480, 220, 520);
+    sun.addColorStop(0, 'rgba(254, 240, 138, 0.72)');
+    sun.addColorStop(0.45, 'rgba(167, 243, 208, 0.28)');
+    sun.addColorStop(1, 'rgba(16, 185, 129, 0)');
+    c.fillStyle = sun;
+    c.fillRect(0, 0, W, H);
+
+    // Layered rolling organic botanical hills
+    const layers = [
+      { y0: 540, amp: 55, freq: 0.0032, sp: 1.8, col: 'rgba(167, 243, 208, 0.25)' },
+      { y0: 650, amp: 48, freq: 0.0042, sp: -2.2, col: 'rgba(52, 211, 153, 0.45)' },
+      { y0: 750, amp: 36, freq: 0.0055, sp: 2.8, col: '#064e3b' },
+    ];
+    for (const L of layers) {
+      c.fillStyle = L.col;
+      c.beginPath();
+      c.moveTo(0, H);
+      for (let x = 0; x <= W; x += 24) {
+        const y = L.y0 + Math.sin(x * L.freq + t * L.sp) * L.amp + Math.cos(x * L.freq * 1.7 - t) * (L.amp * 0.4);
+        c.lineTo(x, y);
+      }
+      c.lineTo(W, H);
+      c.closePath();
+      c.fill();
+    }
+
+    // Floating glowing spores
+    for (const sp of SPORES) {
+      const y = ((sp.y - t * sp.vy) % FLOOR_Y + FLOOR_Y) % FLOOR_Y;
+      c.fillStyle = 'rgba(254, 249, 195, 0.65)';
+      c.beginPath(); c.arc(sp.x + Math.sin(t * 2 + sp.ph) * 24, y, sp.r, 0, Math.PI * 2); c.fill();
+    }
+
+    // Horizon floor
+    c.fillStyle = '#022c22';
+    c.fillRect(0, FLOOR_Y, W, H - FLOOR_Y);
+    c.fillStyle = '#6ee7b7';
+    c.fillRect(0, FLOOR_Y, W, 5);
+
+    drawWorldCaption(c, C.w1Idx, C.w1Title, C.w1Sub, Math.max(0, t - IMPACTS[0].t), '#a7f3d0', true);
+  }
+
+  // World 2: Warm Terracotta & Golden Sandstone Architectural Colonnade Sunset
+  function renderWorld2(c, t) {
+    const sky = c.createLinearGradient(0, 0, 0, FLOOR_Y);
+    sky.addColorStop(0.0, '#c2410c');
+    sky.addColorStop(0.55, '#f97316');
+    sky.addColorStop(1.0, '#fde047');
+    c.fillStyle = sky;
+    c.fillRect(0, 0, W, H);
+
+    // Giant warm desert sun disc sitting cleanly on the arch horizon (below title zone!)
+    c.fillStyle = '#fffbeb';
+    c.beginPath(); c.arc(960, 610, 215, 0, Math.PI * 2); c.fill();
+
+    // De Chirico / Monument Valley architectural sandstone arches along horizon
+    const archCount = 7;
+    const archW = 220;
+    const gap = 52;
+    const x0 = (W - (archCount * archW + (archCount - 1) * gap)) * 0.5;
+    for (let i = 0; i < archCount; i++) {
+      const ax = x0 + i * (archW + gap);
+      const hRise = E.outQuart(clamp((t - IMPACTS[1].t - Math.abs(i - 3) * 0.04) / 0.38, 0, 1));
+      const ah = 360 * hRise;
+      const ay = FLOOR_Y - ah;
+      c.fillStyle = '#7c2d12';
+      c.fillRect(ax + 18, ay, archW, ah);
+      c.fillStyle = '#fed7aa';
+      c.fillRect(ax, ay, archW, ah);
+      // Arch cutout showing glowing sunset sky
+      c.fillStyle = '#fb923c';
+      c.beginPath();
+      c.arc(ax + archW * 0.5, ay + 120, 62, Math.PI, 0);
+      c.lineTo(ax + archW * 0.5 + 62, FLOOR_Y);
+      c.lineTo(ax + archW * 0.5 - 62, FLOOR_Y);
+      c.closePath();
+      c.fill();
+    }
+
+    // Terracotta floor with dramatic long diagonal architectural sun shadows
+    c.fillStyle = '#9a3412';
+    c.fillRect(0, FLOOR_Y, W, H - FLOOR_Y);
+    c.fillStyle = '#fde047';
+    c.fillRect(0, FLOOR_Y, W, 5);
+
+    drawWorldCaption(c, C.w2Idx, C.w2Title, C.w2Sub, Math.max(0, t - IMPACTS[1].t), '#fde047', true);
+  }
+
+  // World 3: Electric Cobalt-Cyan & Coral 3D Perspective Prism Tunnel + Live Oscilloscope
+  function renderWorld3(c, t) {
+    const bg = c.createRadialGradient(960, 460, 40, 960, 460, 1120);
+    bg.addColorStop(0.0, '#1e3a8a');
+    bg.addColorStop(0.55, '#0f172a');
+    bg.addColorStop(1.0, '#090d1e');
+    c.fillStyle = bg;
+    c.fillRect(0, 0, W, H);
+
+    // 3D perspective glowing hexagonal/rounded tunnel rings rushing outward
+    const phase = ((t * 2.2) % 1);
+    for (let k = 0; k < 8; k++) {
+      const z = (k + phase) / 8;
+      const sc = Math.pow(z, 2.1);
+      const rw = 180 + sc * 2100;
+      const rh = 110 + sc * 1200;
+      c.strokeStyle = k % 2 === 0 ? `rgba(6, 182, 212, ${0.85 * z})` : `rgba(244, 63, 94, ${0.75 * z})`;
+      c.lineWidth = 2 + sc * 6;
+      c.stroke(K.roundRectPath(960 - rw * 0.5, 450 - rh * 0.5, rw, rh, 48 * (1 + sc)));
+    }
+
+    // Dual neon harmonic waveforms across middle-lower band
+    ['#22d3ee', '#fb7185', '#fde047'].forEach((col, wi) => {
+      c.strokeStyle = col;
+      c.lineWidth = 5 - wi;
+      c.beginPath();
+      for (let x = 0; x <= W; x += 16) {
+        const env = Math.sin((x / W) * Math.PI);
+        const y = 665 + Math.sin(x * 0.018 + t * (12 + wi * 3) + wi) * 68 * env;
+        if (x === 0) c.moveTo(x, y); else c.lineTo(x, y);
+      }
+      c.stroke();
+    });
+
+    // Perspective neon grid floor
+    c.fillStyle = '#082f49';
+    c.fillRect(0, FLOOR_Y, W, H - FLOOR_Y);
+    c.strokeStyle = 'rgba(34, 211, 238, 0.45)';
+    c.lineWidth = 2;
+    for (let i = -8; i <= 8; i++) {
+      c.beginPath();
+      c.moveTo(960 + i * 95, FLOOR_Y);
+      c.lineTo(960 + i * 260, H);
+      c.stroke();
+    }
+    c.fillStyle = '#22d3ee';
+    c.fillRect(0, FLOOR_Y, W, 5);
+
+    drawWorldCaption(c, C.w3Idx, C.w3Title, C.w3Sub, Math.max(0, t - IMPACTS[2].t), '#22d3ee', true);
+  }
+
+  // World 4 & Finale: Sunlit Royal Alabaster, Cobalt & 24K Gold Planetary Gallery!
+  function renderWorld4AndHero(c, t) {
+    const heroK = E.inOutCubic(inv(T_HERO_MORPH, T_HERO_MORPH + 0.55, t));
+
+    const bg = c.createRadialGradient(960, 340, 40, 960, 540, 1180);
+    bg.addColorStop(0.0, '#fffdf7');
+    bg.addColorStop(0.55, '#fef3c7');
+    bg.addColorStop(1.0, '#fde68a');
+    c.fillStyle = bg;
+    c.fillRect(0, 0, W, H);
+
+    // Sunlit volumetric cathedral shafts
+    c.save();
+    for (let i = 0; i < 6; i++) {
+      const sx = 240 + i * 290;
+      const g = c.createLinearGradient(sx, 0, sx + 140, H);
+      g.addColorStop(0, 'rgba(245, 158, 11, 0.16)');
+      g.addColorStop(1, 'rgba(245, 158, 11, 0)');
+      c.fillStyle = g;
+      c.beginPath();
+      c.moveTo(sx, 0); c.lineTo(sx + 130, 0);
+      c.lineTo(sx + 320, H); c.lineTo(sx + 150, H);
+      c.closePath();
+      c.fill();
+    }
+    c.restore();
+
+    // 4 Concentric Planetary World Orbit Rings around (960, 292) representing all 4 visited worlds!
+    const worldCols = ['#10b981', '#f97316', '#06b6d4', '#1d4ed8'];
+    for (let ri = 0; ri < 4; ri++) {
+      const rx = (160 + ri * 78) * lerp(0.4, 1.0, heroK);
+      const ry = (58 + ri * 28) * lerp(0.4, 1.0, heroK);
+      c.save();
+      c.globalAlpha = 0.25 + 0.65 * heroK;
+      c.translate(960, 292);
+      c.rotate((ri % 2 === 0 ? 1 : -1) * 0.18);
+      c.strokeStyle = worldCols[ri];
+      c.lineWidth = 3.5;
+      c.beginPath();
+      c.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      c.stroke();
+
+      // Orbiting miniature world moon bead on each ring!
+      const ang = t * (1.8 - ri * 0.28) + ri * 1.5;
+      const mx = Math.cos(ang) * rx;
+      const my = Math.sin(ang) * ry;
+      c.fillStyle = worldCols[ri];
+      c.beginPath(); c.arc(mx, my, 11, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = '#ffffff'; c.lineWidth = 2.5; c.stroke();
+      c.restore();
+    }
+
+    // Before hero morph completes, show World 04 caption; during/after morph, show Grand Hero Lockup!
+    if (heroK < 0.98) {
+      c.save();
+      c.globalAlpha = 1 - heroK;
+      drawWorldCaption(c, C.w4Idx, C.w4Title, C.w4Sub, Math.max(0, t - IMPACTS[3].t), '#f59e0b', false);
+
+      c.fillStyle = '#1e3a8a';
+      c.fillRect(0, FLOOR_Y, W, H - FLOOR_Y);
+      c.fillStyle = '#f59e0b';
+      c.fillRect(0, FLOOR_Y, W, 5);
+      c.restore();
+    }
+
+    if (heroK > 0.02) {
+      c.save();
+      c.globalAlpha = heroK;
+
+      // Royal Cobalt bottom architectural plinth bar with 4 world color pills
+      c.fillStyle = '#1e3a8a';
+      c.fillRect(0, H - 104, W, 104);
+      c.fillStyle = '#f59e0b';
+      c.fillRect(0, H - 108, W, 6);
+
+      const labels = ['01 自然生长', '02 空间纵深', '03 高频冲击', '04 万象归一'];
+      for (let i = 0; i < 4; i++) {
+        const px = 330 + i * 420;
+        c.fillStyle = worldCols[i];
+        c.beginPath(); c.arc(px - 88, H - 52, 9, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#ffffff';
+        c.font = `700 22px ${K.FONT_SANS}`;
+        c.textAlign = 'left';
+        c.fillText(labels[i], px - 68, H - 44);
+      }
+
+      c.fillStyle = '#b45309';
+      c.font = `800 24px ${K.FONT_MONO}`;
+      K.drawTrackingText(c, C.kicker, 960, 492, 4.8, 'center');
+
+      const titleSz = K.fitTextSize(c, C.title, 1480, 142, 900, K.FONT_SANS, 64);
+      c.font = `900 ${titleSz}px ${K.FONT_SANS}`;
+      c.textAlign = 'center';
+      c.fillStyle = 'rgba(30, 58, 138, 0.16)';
+      c.fillText(C.title, 968, 634);
+      c.fillStyle = '#0f172a';
+      c.fillText(C.title, 960, 626);
+
+      c.font = `700 34px ${K.FONT_SANS}`;
+      const sw = c.measureText(C.sub).width + 92;
+      c.fillStyle = '#1e3a8a';
+      c.fill(K.roundRectPath(960 - sw / 2, 686, sw, 64, 32));
+      c.fillStyle = '#fde68a';
+      K.drawTrackingText(c, C.sub, 960, 729, 2.0, 'center');
+      c.restore();
+    }
+  }
+
+  function renderWorldByIndex(c, idx, t) {
+    if (idx <= 0) renderWorld0(c, t);
+    else if (idx === 1) renderWorld1(c, t);
+    else if (idx === 2) renderWorld2(c, t);
+    else if (idx === 3) renderWorld3(c, t);
+    else renderWorld4AndHero(c, t);
+  }
+
+  Cine.scene({
+    title: '03 · 弹跳万象穿梭',
+    duration: 6,
+    fps: 30,
+    fonts: [`900 142px ${K.FONT_SANS}`, `900 112px ${K.FONT_SANS}`, `800 24px ${K.FONT_MONO}`],
+    cues: [
+      { t: 0.38, sfx: 'hop_world_1', gain: 0.88, pan: -0.40 },
+      { t: 1.06, sfx: 'hop_world_2', gain: 0.90, pan: -0.14 },
+      { t: 1.74, sfx: 'hop_world_3', gain: 0.92, pan: 0.14 },
+      { t: 2.42, sfx: 'hop_world_4', gain: 0.95, pan: 0.40 },
+      { t: 3.16, sfx: 'whoosh_up', gain: 0.72, pan: 0 },
+      { t: 3.72, sfx: 'orb_land', gain: 0.88, pan: 0 },
+    ],
+    setup() {
+      BUF = document.createElement('canvas');
+      BUF.width = W;
+      BUF.height = H;
+      const rng = Cine.rng(2308);
+      SPORES = Array.from({ length: 36 }, () => ({
+        x: rng() * W,
+        y: rng() * FLOOR_Y,
+        vy: 25 + rng() * 45,
+        r: 2.5 + rng() * 4.5,
+        ph: rng() * Math.PI * 2,
+      }));
+    },
+    render(t) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      // Determine active base world & radial shockwave wipe from latest bounce!
+      let activeIdx = 0;
+      for (let i = 0; i < IMPACTS.length; i++) {
+        if (t >= IMPACTS[i].t) activeIdx = i + 1;
+      }
+
+      const WIPE_DUR = 0.44;
+      if (activeIdx === 0) {
+        renderWorld0(ctx, t);
+      } else {
+        const imp = IMPACTS[activeIdx - 1];
+        const dt = t - imp.t;
+        if (dt < WIPE_DUR) {
+          // Draw previous world underneath, then clip circular shockwave from impact point!
+          renderWorldByIndex(ctx, activeIdx - 1, t);
+
+          const u = E.outQuart(dt / WIPE_DUR);
+          const rad = u * 2250;
+          const bg = BUF.getContext('2d');
+          bg.setTransform(1, 0, 0, 1, 0, 0);
+          renderWorldByIndex(bg, activeIdx, t);
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(imp.x, FLOOR_Y, Math.max(2, rad), 0, Math.PI * 2);
+          ctx.clip();
+          ctx.drawImage(BUF, 0, 0);
+          ctx.restore();
+
+          // Luminous shockwave ring on the expanding world boundary
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 10 * (1 - u) + 2;
+          ctx.beginPath();
+          ctx.arc(imp.x, FLOOR_Y, rad, 0, Math.PI * 2);
+          ctx.stroke();
+        } else {
+          renderWorldByIndex(ctx, activeIdx, t);
+        }
+      }
+
+      // Floor impact concentric ripple rings
+      for (const imp of IMPACTS) {
+        const dt = t - imp.t;
+        if (dt >= 0 && dt < 0.55) {
+          const rk = dt / 0.55;
+          ctx.save();
+          ctx.strokeStyle = `rgba(255, 255, 255, ${0.85 * (1 - rk)})`;
+          ctx.lineWidth = 4 * (1 - rk) + 1;
+          ctx.beginPath();
+          ctx.ellipse(imp.x, FLOOR_Y + 4, 30 + rk * 240, 8 + rk * 36, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Bouncing Prism Sphere
+      const b = ballState(t);
+      const curCol = activeIdx > 0 ? IMPACTS[activeIdx - 1].col : '#f59e0b';
+      drawPrismBall(ctx, b.x, b.y, R_BALL, b.sx, b.sy, curCol, t);
+
+      if (!Cine.NOLABEL && C.brand) {
+        ctx.save();
+        ctx.globalAlpha = 0.6;
+        ctx.fillStyle = t >= T_HERO_MORPH ? '#fde68a' : '#ffffff';
+        ctx.font = `700 13px ${K.FONT_MONO}`;
+        K.drawTrackingText(ctx, C.brand, W - 44, H - 22, 1.5, 'right');
+        ctx.restore();
+      }
+    },
+  });
+})();
+</script>
+</body>
+</html>

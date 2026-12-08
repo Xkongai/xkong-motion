@@ -1,0 +1,24 @@
+{
+  "id": "30",
+  "slug": "archery-target",
+  "name": "黄金箭羽三连贯靶",
+  "nameEn": "3D Straw-Gold Tripod Target & 3-Arrow Bullseye Split",
+  "category": "精准定位 / 目标拆解 / 实战干货",
+  "description": "橡木三脚架托起厚实草编五环立体箭靶，红蓝两支羽箭破空试射校准后，纯金尾羽主箭正中十环金心并震起光环。",
+  "tags": [
+    "立体箭靶",
+    "羽箭震颤",
+    "正中靶心"
+  ],
+  "palette": [
+    "#ef4444",
+    "#2563eb",
+    "#fbbf24",
+    "#f9f7f0"
+  ],
+  "duration": 6,
+  "fps": 30,
+  "mb": 4,
+  "shutter": 0.5,
+  "audioProfile": "archery"
+}

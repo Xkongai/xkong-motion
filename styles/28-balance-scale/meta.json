@@ -1,0 +1,24 @@
+{
+  "id": "28",
+  "slug": "balance-scale",
+  "name": "皇家黄铜双盘天平",
+  "nameEn": "24K Brass Apothecary Beam Scale & 3D Diamond Equilibrium",
+  "category": "价值判断 / 商业决策 / 深度对比",
+  "description": "红木底座24K黄铜双盘天平左盘落入三块沉重黑铁砝码压低横梁，右盘降下一颗璀璨切面蓝金钻石逆转翘起并稳稳归零。",
+  "tags": [
+    "黄铜天平",
+    "铅垂挂盘",
+    "钻石逆转"
+  ],
+  "palette": [
+    "#d97706",
+    "#06b6d4",
+    "#047857",
+    "#f6f8f5"
+  ],
+  "duration": 6,
+  "fps": 30,
+  "mb": 4,
+  "shutter": 0.5,
+  "audioProfile": "scale"
+}

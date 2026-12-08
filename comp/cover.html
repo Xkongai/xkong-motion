@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>xkong-motion v1.0 Showcase Cover</title>
+  <script src="../lib/cine.js"></script>
+  <script src="../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H } = Cine;
+  const K = CineKit;
+
+  const stage = Cine.makeStage('#06080f');
+  const { ctx } = Cine.canvas2d(stage, 1);
+
+  const imgs = {};
+  const specs = [
+    { id: '01', src: '../docs/preview-01.jpg', title: '01 · 糖果彩玻多米诺', sub: 'HDR 彩虹焦散 · 耦合倾倒' },
+    { id: '02', src: '../docs/preview-02.jpg', title: '02 · 波普网点分镜', sub: '苯戴网点 · 3D 卷角翻页' },
+    { id: '03', src: '../docs/preview-03.jpg', title: '03 · 弹跳万象穿梭', sub: '重力弹跳 · 四重世界切换' },
+    { id: '04', src: '../docs/preview-04.jpg', title: '04 · 光学快门定格', sub: '八叶片光圈 · 35mm 观片台' },
+    { id: '05', src: '../docs/preview-05.jpg', title: '05 · 三阶魔方归位', sub: '3D 旋切 · 六面金芯辉光' },
+    { id: '06', src: '../docs/preview-06.jpg', title: '06 · 宣纸水墨长卷', sub: '程序宣纸 · 传统皴法篆印' },
+  ];
+
+  function loadImage(src) {
+    return new Promise((resolve, reject) => {
+      const im = new Image();
+      im.onload = () => resolve(im);
+      im.onerror = () => reject(new Error(`Failed to load ${src}`));
+      im.src = src;
+    });
+  }
+
+  Cine.scene({
+    title: 'xkong-motion Cover',
+    duration: 1,
+    fps: 30,
+    fonts: [`800 72px ${K.FONT_SANS}`, `700 40px ${K.FONT_DISPLAY}`],
+    async setup() {
+      for (const s of specs) imgs[s.id] = await loadImage(s.src);
+    },
+    render() {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(Cine.RS, 0, 0, Cine.RS, 0, 0);
+
+      const bg = ctx.createRadialGradient(W * 0.5, H * 0.22, 40, W * 0.5, H * 0.5, 1320);
+      bg.addColorStop(0, '#141c32');
+      bg.addColorStop(0.58, '#090c16');
+      bg.addColorStop(1, '#04050a');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      const g1 = ctx.createRadialGradient(320, 180, 10, 320, 180, 520);
+      g1.addColorStop(0, 'rgba(74, 222, 128, 0.11)');
+      g1.addColorStop(1, 'rgba(74, 222, 128, 0)');
+      ctx.fillStyle = g1;
+      ctx.fillRect(0, 0, W, H);
+
+      const g2 = ctx.createRadialGradient(1600, 900, 10, 1600, 900, 540);
+      g2.addColorStop(0, 'rgba(251, 191, 36, 0.10)');
+      g2.addColorStop(1, 'rgba(251, 191, 36, 0)');
+      ctx.fillStyle = g2;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.strokeStyle = 'rgba(255,255,255,0.032)';
+      ctx.lineWidth = 1;
+      for (let x = 120; x < W; x += 120) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+      for (let y = 120; y < H; y += 120) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+
+      ctx.font = `700 16px ${K.FONT_MONO}`;
+      ctx.fillStyle = '#4ade80';
+      K.drawTrackingText(ctx, 'XKONG-MOTION V1.0  ·  PURE-CODE MOTION ENGINE  ·  AGENT SKILL  ·  MIT', W / 2, 74, 3.6, 'center');
+
+      ctx.font = `900 66px ${K.FONT_SANS}`;
+      const hg = ctx.createLinearGradient(420, 90, 1500, 165);
+      hg.addColorStop(0, '#ffffff');
+      hg.addColorStop(0.55, '#f1f5f9');
+      hg.addColorStop(1, '#93c5fd');
+      ctx.fillStyle = hg;
+      ctx.textAlign = 'center';
+      ctx.fillText('一句话，算出来能直接发的动效视频', W / 2, 152);
+
+      ctx.font = `400 22px ${K.FONT_SANS}`;
+      ctx.fillStyle = 'rgba(203, 213, 225, 0.88)';
+      K.drawTrackingText(ctx, '30 种精选风格 · 零素材零版权 · 零 Python / 零 Remotion · 100% 本地离线渲染', W / 2, 200, 1.6, 'center');
+
+      const cardW = 540;
+      const cardH = 304;
+      const gapX = 36;
+      const gapY = 30;
+      const footerH = 44;
+      const startX = (W - (cardW * 3 + gapX * 2)) / 2;
+      const startY = 248;
+
+      for (let i = 0; i < specs.length; i++) {
+        const s = specs[i];
+        const colIdx = i % 3;
+        const rowIdx = Math.floor(i / 3);
+        const x = startX + colIdx * (cardW + gapX);
+        const y = startY + rowIdx * (cardH + footerH + gapY);
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(0,0,0,0.68)';
+        ctx.shadowBlur = 32;
+        ctx.shadowOffsetY = 14;
+        const outer = K.roundRectPath(x - 7, y - 7, cardW + 14, cardH + footerH + 10, 16);
+        ctx.fillStyle = 'rgba(16, 22, 38, 0.94)';
+        ctx.fill(outer);
+        ctx.restore();
+
+        ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+        ctx.lineWidth = 1.25;
+        ctx.stroke(K.roundRectPath(x - 7, y - 7, cardW + 14, cardH + footerH + 10, 16));
+
+        ctx.save();
+        ctx.clip(K.roundRectPath(x, y, cardW, cardH, 10));
+        ctx.drawImage(imgs[s.id], x, y, cardW, cardH);
+        ctx.restore();
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = `700 18px ${K.FONT_SANS}`;
+        ctx.textAlign = 'left';
+        ctx.fillText(s.title, x + 6, y + cardH + 29);
+
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.90)';
+        ctx.font = `500 14px ${K.FONT_SANS}`;
+        ctx.textAlign = 'right';
+        ctx.fillText(s.sub, x + cardW - 6, y + cardH + 28);
+      }
+
+      ctx.font = `500 15px ${K.FONT_MONO}`;
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.78)';
+      K.drawTrackingText(ctx, '+ 24 MORE STYLES (07–30): LIQUID CHROME · LIDAR · GLOBE · ISO CITY · FOURIER · SPLIT-FLAP · VINYL · WAX SEAL · ARCHERY', W / 2, 1018, 2.0, 'center');
+
+      K.drawVignette(ctx, W, H, 0.32);
+    },
+  });
+})();
+</script>
+</body>
+</html>

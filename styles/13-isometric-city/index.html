@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>13 · 正交等轴测动态筑城 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, smoothstep, win, E, spring } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    kicker: '13 · ISOMETRIC CITY BUILDER',
+    title: '一眼看懂商业全局',
+    sub: '正交等轴测动态筑城 · 立柱砌墙封顶到轻轨通车',
+    brand: '',
+  });
+
+  const stage = Cine.makeStage('#e6eef8');
+  const { ctx } = Cine.canvas2d(stage, 1);
+
+  const TILE = 80;
+  const KX = Math.cos(Math.PI / 6) * TILE;
+  const KY = Math.sin(Math.PI / 6) * TILE;
+
+  function makeIso(ox, oy) {
+    return (ix, iy, iz) => ({
+      x: ox + (ix - iy) * KX,
+      y: oy + (ix + iy) * KY - iz * TILE,
+    });
+  }
+
+  function poly(pts, fillCol, strokeCol, lw = 1) {
+    ctx.beginPath();
+    pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.closePath();
+    if (fillCol) { ctx.fillStyle = fillCol; ctx.fill(); }
+    if (strokeCol) { ctx.strokeStyle = strokeCol; ctx.lineWidth = lw; ctx.stroke(); }
+  }
+
+  function drawIsoPrism(iso, ix, iy, iz, w, d, h, topCol, leftCol, rightCol, edgeCol, lw = 1) {
+    if (h <= 0.005) return;
+    const p001 = iso(ix, iy, iz + h);
+    const p101 = iso(ix + w, iy, iz + h);
+    const p111 = iso(ix + w, iy + d, iz + h);
+    const p011 = iso(ix, iy + d, iz + h);
+    const p100 = iso(ix + w, iy, iz);
+    const p110 = iso(ix + w, iy + d, iz);
+    const p010 = iso(ix, iy + d, iz);
+
+    poly([p011, p111, p110, p010], leftCol, edgeCol, lw);
+    poly([p111, p101, p100, p110], rightCol, edgeCol, lw);
+    poly([p001, p101, p111, p011], topCol, edgeCol, lw);
+  }
+
+  function drawStoryWindows(iso, ix, iy, iz, w, d, h, cols, winCol, side) {
+    if (h < 0.14) return;
+    const z0 = iz + h * 0.24;
+    const z1 = iz + h * 0.78;
+    ctx.fillStyle = winCol;
+    for (let c = 0; c < cols; c++) {
+      const u0 = (c + 0.22) / (cols + 0.16);
+      const u1 = u0 + 0.56 / (cols + 0.16);
+      if (side === 'L') {
+        poly([
+          iso(ix + w * u0, iy + d + 0.004, z0),
+          iso(ix + w * u1, iy + d + 0.004, z0),
+          iso(ix + w * u1, iy + d + 0.004, z1),
+          iso(ix + w * u0, iy + d + 0.004, z1),
+        ], winCol, null);
+      } else {
+        poly([
+          iso(ix + w + 0.004, iy + d * u0, z0),
+          iso(ix + w + 0.004, iy + d * u1, z0),
+          iso(ix + w + 0.004, iy + d * u1, z1),
+          iso(ix + w + 0.004, iy + d * u0, z1),
+        ], winCol, null);
+      }
+    }
+  }
+
+  function drawSteelFrame(iso, ix, iy, w, d, h, alpha) {
+    if (h <= 0.02 || alpha <= 0.02) return;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = '#d97706';
+    ctx.lineWidth = 2.0;
+    const corners = [[ix, iy], [ix + w, iy], [ix + w, iy + d], [ix, iy + d]];
+    for (const [cx, cy] of corners) {
+      const a = iso(cx, cy, 0);
+      const b = iso(cx, cy, h);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+    // Perimeter roof girder ring
+    const t0 = iso(ix, iy, h), t1 = iso(ix + w, iy, h), t2 = iso(ix + w, iy + d, h), t3 = iso(ix, iy + d, h);
+    ctx.strokeStyle = '#0284c7';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(t0.x, t0.y); ctx.lineTo(t1.x, t1.y); ctx.lineTo(t2.x, t2.y); ctx.lineTo(t3.x, t3.y); ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // City blocks placed outside Sky-Monorail viaduct corridor (iy = 3.55..3.80) so occlusion sorts strictly back-to-front!
+  const BUILDINGS = [
+    { ix: 0.35, iy: 0.35, w: 1.15, d: 1.15, h: 1.80, floors: 4, kind: 'hub', delay: 0.55 },
+    { ix: 2.05, iy: 0.35, w: 1.10, d: 1.10, h: 1.35, floors: 3, kind: 'office', delay: 0.85 },
+    { ix: 3.70, iy: 0.35, w: 1.15, d: 1.05, h: 0.95, floors: 2, kind: 'solar', delay: 1.15 },
+    { ix: 5.35, iy: 0.45, w: 1.10, d: 1.05, h: 1.50, floors: 3, kind: 'office', delay: 1.40 },
+
+    { ix: 0.35, iy: 1.95, w: 1.10, d: 1.10, h: 1.25, floors: 3, kind: 'office', delay: 1.65 },
+    { ix: 2.05, iy: 1.90, w: 1.45, d: 1.38, h: 2.45, floors: 5, kind: 'hq', delay: 0.25 }, // Central Skyscraper HQ
+    { ix: 4.10, iy: 1.95, w: 1.10, d: 1.15, h: 1.65, floors: 4, kind: 'hub', delay: 1.90 },
+    { ix: 5.55, iy: 2.05, w: 0.95, d: 1.00, h: 0.32, floors: 1, kind: 'park', delay: 2.15 },
+
+    { ix: 0.45, iy: 4.15, w: 1.05, d: 1.10, h: 0.75, floors: 2, kind: 'solar', delay: 2.35 },
+    { ix: 2.05, iy: 4.15, w: 1.25, d: 1.15, h: 1.10, floors: 3, kind: 'office', delay: 2.55 },
+    { ix: 3.85, iy: 4.20, w: 1.25, d: 1.10, h: 0.95, floors: 2, kind: 'hub', delay: 2.75 },
+    { ix: 5.50, iy: 4.20, w: 1.00, d: 1.05, h: 0.80, floors: 2, kind: 'office', delay: 2.95 },
+
+    { ix: 0.45, iy: 5.65, w: 1.10, d: 0.95, h: 0.32, floors: 1, kind: 'park', delay: 3.10 },
+    { ix: 2.15, iy: 5.65, w: 1.20, d: 0.95, h: 1.25, floors: 3, kind: 'office', delay: 3.25 },
+    { ix: 3.85, iy: 5.65, w: 1.15, d: 0.95, h: 1.45, floors: 3, kind: 'office', delay: 3.40 },
+    { ix: 5.45, iy: 5.65, w: 1.05, d: 0.95, h: 0.92, floors: 2, kind: 'solar', delay: 3.55 },
+  ];
+
+  // Monorail spans built into sortable segments along iy = 3.58
+  const VIADUCT_SPANS = [
+    { kind: 'viaduct', ix: -0.1, iy: 3.58, w: 1.7 },
+    { kind: 'viaduct', ix: 1.6, iy: 3.58, w: 1.9 },
+    { kind: 'viaduct', ix: 3.5, iy: 3.58, w: 1.9 },
+    { kind: 'viaduct', ix: 5.4, iy: 3.58, w: 1.75 },
+  ];
+
+  function drawConstructingBuilding(iso, b, t) {
+    const p = clamp((t - b.delay) / 1.65, 0, 1);
+    if (p <= 0.005) return;
+
+    // Step 1 (p 0..0.30): Blueprint foundation perimeter + vertical structural steel frame rises first!
+    const bpA = (1 - smoothstep(0.55, 0.92, p)) * 0.85;
+    if (bpA > 0.02) {
+      ctx.save();
+      ctx.globalAlpha = bpA;
+      poly([
+        iso(b.ix - 0.04, b.iy - 0.04, 0.012),
+        iso(b.ix + b.w + 0.04, b.iy - 0.04, 0.012),
+        iso(b.ix + b.w + 0.04, b.iy + b.d + 0.04, 0.012),
+        iso(b.ix - 0.04, b.iy + b.d + 0.04, 0.012),
+      ], 'rgba(2, 132, 199, 0.14)', '#0284c7', 1.6);
+      ctx.restore();
+    }
+
+    const colP = clamp(p / 0.28, 0, 1);
+    const steelH = b.h * E.outCubic(colP);
+    if (p < 0.94) drawSteelFrame(iso, b.ix, b.iy, b.w, b.d, steelH, 1 - smoothstep(0.76, 0.94, p));
+
+    // Palette per daylight architectural typology
+    let cTop = '#f8fafc', cL = '#e2e8f0', cR = '#cbd5e1', wCol = '#38bdf8', edge = '#64748b';
+    if (b.kind === 'hq') { cTop = '#38bdf8'; cL = '#1e3a5f'; cR = '#0f2744'; wCol = '#7dd3fc'; edge = '#0ea5e9'; }
+    else if (b.kind === 'hub') { cTop = '#fbbf24'; cL = '#f1f5f9'; cR = '#cbd5e1'; wCol = '#0ea5e9'; edge = '#64748b'; }
+    else if (b.kind === 'park') { cTop = '#34d399'; cL = '#059669'; cR = '#047857'; wCol = '#a7f3d0'; edge = '#065f46'; }
+    else if (b.kind === 'solar') { cTop = '#334155'; cL = '#e2e8f0'; cR = '#cbd5e1'; wCol = '#38bdf8'; edge = '#475569'; }
+
+    // Step 2 (p 0.22..0.85): Floor-by-Floor Concrete Slabs + Curtain Wall Raising!
+    const N = b.floors;
+    const storyH = b.h / N;
+    for (let f = 0; f < N; f++) {
+      const fStart = 0.20 + (f / N) * 0.56;
+      const fp = clamp((p - fStart) / 0.18, 0, 1);
+      if (fp <= 0.01) continue;
+      const curH = storyH * E.outQuart(fp);
+      const zBase = f * storyH;
+      drawIsoPrism(iso, b.ix, b.iy, zBase, b.w, b.d, curH, cTop, cL, cR, edge, 0.9);
+      if (fp > 0.45 && b.kind !== 'park') {
+        ctx.save();
+        ctx.globalAlpha = smoothstep(0.45, 0.85, fp);
+        drawStoryWindows(iso, b.ix, b.iy, zBase, b.w, b.d, curH, 3, wCol, 'L');
+        drawStoryWindows(iso, b.ix, b.iy, zBase, b.w, b.d, curH, 3, wCol, 'R');
+        ctx.restore();
+      }
+    }
+
+    // Step 3 (p 0.78..1.00): Roof Crown Tiers, Solar Arrays, Helipad & Park Trees!
+    const roofP = clamp((p - 0.78) / 0.22, 0, 1);
+    if (roofP > 0.02) {
+      const drop = (1 - E.outBack(roofP, 1.4)) * 0.22;
+      if (b.kind === 'hq' || b.kind === 'hub') {
+        const tierH = b.kind === 'hq' ? 0.52 : 0.30;
+        drawIsoPrism(iso, b.ix + b.w * 0.22, b.iy + b.d * 0.22, b.h + drop, b.w * 0.56, b.d * 0.56, tierH * roofP, cTop, cL, cR, edge, 0.9);
+        if (b.kind === 'hq' && roofP > 0.65) {
+          const hp = iso(b.ix + b.w * 0.5, b.iy + b.d * 0.5, b.h + tierH + drop + 0.01);
+          ctx.fillStyle = '#fef08a';
+          ctx.font = `800 13px ${K.FONT_DISPLAY}`;
+          ctx.textAlign = 'center';
+          ctx.fillText('H', hp.x, hp.y + 4);
+        }
+      } else if (b.kind === 'park') {
+        const trees = [[0.28, 0.3], [0.68, 0.32], [0.46, 0.70]];
+        trees.forEach(([tx, ty]) => {
+          const tp = iso(b.ix + tx * b.w, b.iy + ty * b.d, b.h + 0.14 + drop);
+          ctx.fillStyle = '#10b981';
+          ctx.beginPath(); ctx.arc(tp.x, tp.y, 13 * roofP, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#047857'; ctx.lineWidth = 1.4; ctx.stroke();
+        });
+      } else if (b.kind === 'solar') {
+        drawIsoPrism(iso, b.ix + 0.16, b.iy + 0.16, b.h + drop, b.w - 0.32, b.d - 0.32, 0.06, '#0284c7', '#0369a1', '#075985', '#bae6fd', 0.8);
+      }
+    }
+  }
+
+  function drawTowerCrane(iso, t) {
+    const enter = clamp(spring(t - 0.30, { k: 210, c: 16 }), 0, 1.04);
+    if (enter <= 0.02) return;
+    const cx = 1.66, cy = 2.05;
+    const mastH = 3.00 * enter;
+    drawIsoPrism(iso, cx, cy, 0, 0.18, 0.18, mastH, '#f59e0b', '#d97706', '#b45309', '#78350f', 1.0);
+
+    if (enter > 0.72) {
+      const top = iso(cx + 0.09, cy + 0.09, mastH + 0.05);
+      const jibAng = Math.sin(t * 0.65) * 0.75 - 0.45;
+      const tipWorld = { ix: cx + 0.09 + Math.cos(jibAng) * 1.45, iy: cy + 0.09 + Math.sin(jibAng) * 1.45 };
+      const tailWorld = { ix: cx + 0.09 - Math.cos(jibAng) * 0.55, iy: cy + 0.09 - Math.sin(jibAng) * 0.55 };
+      const tip = iso(tipWorld.ix, tipWorld.iy, mastH + 0.05);
+      const tail = iso(tailWorld.ix, tailWorld.iy, mastH + 0.05);
+      const peak = iso(cx + 0.09, cy + 0.09, mastH + 0.48);
+
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 4.2;
+      ctx.beginPath(); ctx.moveTo(tail.x, tail.y); ctx.lineTo(tip.x, tip.y); ctx.stroke();
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(tail.x, tail.y); ctx.lineTo(peak.x, peak.y); ctx.lineTo(tip.x, tip.y); ctx.stroke();
+
+      // Dangling cable + steel girder load
+      const loadPt = iso(tipWorld.ix, tipWorld.iy, mastH - 0.65 + Math.sin(t * 1.6) * 0.15);
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(tip.x, tip.y); ctx.lineTo(loadPt.x, loadPt.y); ctx.stroke();
+      ctx.fillStyle = '#0284c7';
+      ctx.fillRect(loadPt.x - 10, loadPt.y - 3, 20, 6);
+    }
+  }
+
+  function drawViaductAndTrain(iso, vSeg, t) {
+    const beamP = win(t, 1.9 + vSeg.ix * 0.1, 0.75, E.outQuart);
+    if (beamP <= 0.02) return;
+    // Elevated Sky-Monorail Viaduct at clear z = 1.15 above lower front rooftops so express train gleams unobstructed!
+    const zDeck = 1.15 * beamP;
+    drawIsoPrism(iso, vSeg.ix + 0.25, vSeg.iy + 0.06, 0, 0.16, 0.16, zDeck, '#cbd5e1', '#94a3b8', '#64748b', '#475569', 0.8);
+    drawIsoPrism(iso, vSeg.ix, vSeg.iy, zDeck, vSeg.w, 0.30, 0.12, '#f8fafc', '#cbd5e1', '#94a3b8', '#64748b', 0.9);
+
+    // Draw Express Monorail Cars clipping neatly onto this viaduct span when t >= 2.15s!
+    if (t >= 2.15 && beamP > 0.85) {
+      const trainHead = ((t - 2.15) * 1.65) % 9.6 - 0.8;
+      for (let car = 0; car < 3; car++) {
+        const cx = trainHead - car * 0.64;
+        const spanMin = vSeg.ix - 0.1;
+        const spanMax = vSeg.ix + vSeg.w - 0.45;
+        if (cx >= spanMin && cx <= spanMax) {
+          drawIsoPrism(iso, cx, vSeg.iy + 0.05, zDeck + 0.12, 0.56, 0.20, 0.24, '#38bdf8', '#f8fafc', '#0284c7', '#0369a1', 0.9);
+        }
+      }
+    }
+  }
+
+  Cine.scene({
+    title: '13 · 正交等轴测动态筑城',
+    duration: 10,
+    fps: 30,
+    fonts: [`900 70px ${K.FONT_SANS}`, `700 15px ${K.FONT_MONO}`],
+    cues: [
+      { t: 0.30, sfx: 'tower_pop', gain: 0.78, pan: 0 },
+      { t: 1.15, sfx: 'tower_pop', gain: 0.72, pan: -0.25 },
+      { t: 2.05, sfx: 'tower_pop', gain: 0.74, pan: 0.25 },
+      { t: 2.85, sfx: 'whoosh_up', gain: 0.72, pan: 0 },
+      { t: 4.50, sfx: 'ui_chime', gain: 0.76, pan: 0 },
+    ],
+    render(t) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      // Sunlit Architectural Ivory-Azure Studio Backdrop
+      const bg = ctx.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, '#eaf2fc');
+      bg.addColorStop(1, '#dae6f4');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Smooth orthographic camera zoom-out from HQ foundation -> full city panorama + gentle breathing float
+      const zoomOut = win(t, 0.4, 3.6, E.inOutCubic);
+      const camScale = lerp(1.16, 0.97, zoomOut) + Math.sin(t * 0.5) * 0.008;
+      const bobY = Math.sin(t * 1.1) * 6;
+
+      ctx.save();
+      ctx.translate(W * 0.5, 590);
+      ctx.scale(camScale, camScale);
+      ctx.translate(-W * 0.5, -590);
+
+      const iso = makeIso(W * 0.50, 416 + bobY);
+
+      // Soft island drop shadow
+      const sh = ctx.createRadialGradient(W * 0.5, 710 + bobY, 50, W * 0.5, 710 + bobY, 560);
+      sh.addColorStop(0, 'rgba(15, 23, 42, 0.18)');
+      sh.addColorStop(1, 'rgba(15, 23, 42, 0)');
+      ctx.fillStyle = sh;
+      ctx.fillRect(0, 0, W, H);
+
+      // Layered Earth Sub-Strata & Architectural City Plinth Deck
+      const platS = win(t, 0.05, 0.65, E.outQuart);
+      if (platS > 0.01) {
+        drawIsoPrism(iso, 0, 0, -0.50 * platS, 7.0, 7.0, 0.34 * platS, '#64748b', '#475569', '#334155', null);
+        drawIsoPrism(iso, -0.08, -0.08, -0.16 * platS, 7.16, 7.16, 0.16 * platS, '#e2e8f0', '#cbd5e1', '#94a3b8', '#ffffff', 1.2);
+
+        // Arterial Street Network + White Dashed Markings
+        const lanes = [1.62, 5.38];
+        for (const l of lanes) {
+          drawIsoPrism(iso, 0, l, 0.002, 7.0, 0.28, 0.008, '#94a3b8', '#94a3b8', '#94a3b8', null);
+          drawIsoPrism(iso, l, 0, 0.002, 0.28, 7.0, 0.008, '#94a3b8', '#94a3b8', '#94a3b8', null);
+        }
+
+        // Ground Directional Architectural Drop Shadows before 3D buildings
+        for (const b of BUILDINGS) {
+          const sp = smoothstep(0.18, 0.90, clamp((t - b.delay) / 1.65, 0, 1));
+          if (sp <= 0.02) continue;
+          const shL = b.h * 0.42 * sp;
+          poly([
+            iso(b.ix + b.w, b.iy, 0.006),
+            iso(b.ix + b.w + shL, b.iy + 0.12 * sp, 0.006),
+            iso(b.ix + b.w + shL, b.iy + b.d + 0.12 * sp, 0.006),
+            iso(b.ix + b.w, b.iy + b.d, 0.006),
+          ], 'rgba(30, 41, 59, 0.14)', null);
+        }
+
+        // Boulevard Smart Vehicles gliding cleanly along city roads from t >= 1.6s!
+        if (t >= 1.4) {
+          for (let v = 0; v < 8; v++) {
+            const prog = (t * 0.36 + v * 0.17) % 1;
+            const lane = lanes[v % lanes.length];
+            const isX = v % 2 === 0;
+            const dir = v < 4 ? prog * 6.4 + 0.1 : 6.5 - prog * 6.4;
+            const vx = isX ? dir : lane + (v < 4 ? 0.04 : 0.14);
+            const vy = isX ? lane + (v < 4 ? 0.04 : 0.14) : dir;
+            const vCol = v % 3 === 0 ? '#f59e0b' : v % 3 === 1 ? '#0ea5e9' : '#f43f5e';
+            drawIsoPrism(iso, vx, vy, 0.012, isX ? 0.28 : 0.12, isX ? 0.12 : 0.28, 0.11, vCol, vCol, '#334155', null);
+          }
+        }
+      }
+
+      // Unified Back-to-Front Sortable Entities (Buildings + Tower Crane + Elevated Sky-Monorail Viaduct!)
+      const items = [
+        ...BUILDINGS.map((b) => ({ kind: 'building', depth: b.ix + b.iy, data: b })),
+        ...VIADUCT_SPANS.map((v) => ({ kind: 'viaduct', depth: v.ix + v.iy, data: v })),
+        { kind: 'crane', depth: 1.66 + 2.05 },
+      ].sort((a, b) => a.depth - b.depth);
+
+      for (const it of items) {
+        if (it.kind === 'building') drawConstructingBuilding(iso, it.data, t);
+        else if (it.kind === 'viaduct') drawViaductAndTrain(iso, it.data, t);
+        else drawTowerCrane(iso, t);
+      }
+
+      // Clean Architectural Callout Pins positioned clearly beside landmarks without colliding
+      const pins = [
+        { label: '核心总部', ix: 1.0, iy: 2.3, iz: 2.45, d: 1.9 },
+        { label: '高架轻轨', ix: 5.1, iy: 3.65, iz: 1.55, d: 3.1 },
+        { label: '智慧园区', ix: 4.8, iy: 5.0, iz: 1.35, d: 3.8 },
+      ];
+      pins.forEach((pin) => {
+        const pIn = win(t, pin.d, 0.55, E.outBack);
+        if (pIn <= 0.02) return;
+        const pt = iso(pin.ix, pin.iy, pin.iz);
+        ctx.save();
+        ctx.globalAlpha = pIn;
+        ctx.fillStyle = '#0f172a';
+        ctx.fill(K.roundRectPath(pt.x - 42, pt.y - 26, 84, 24, 12));
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = `700 12px ${K.FONT_SANS}`;
+        ctx.textAlign = 'center';
+        ctx.fillText(pin.label, pt.x, pt.y - 10);
+        ctx.strokeStyle = '#0284c7';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(pt.x, pt.y - 2); ctx.lineTo(pt.x, pt.y + 16); ctx.stroke();
+        ctx.restore();
+      });
+
+      ctx.restore();
+
+      // Clean Daylight Architectural Title Header
+      const tIn = win(t, 0.25, 0.85, E.outCubic);
+      if (tIn > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = tIn;
+        const dy = lerp(16, 0, tIn);
+
+        ctx.fillStyle = '#0284c7';
+        ctx.font = `700 15px ${K.FONT_MONO}`;
+        K.drawTrackingText(ctx, C.kicker, W * 0.5, 92 + dy, 3.8, 'center');
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = `900 68px ${K.FONT_SANS}`;
+        ctx.textAlign = 'center';
+        ctx.fillText(C.title, W * 0.5, 166 + dy);
+
+        ctx.fillStyle = '#334155';
+        ctx.font = `400 22px ${K.FONT_SANS}`;
+        K.drawTrackingText(ctx, C.sub, W * 0.5, 214 + dy, 1.3, 'center');
+        ctx.restore();
+      }
+      K.drawCornerSignature(ctx, C.brand, t, 0.28);
+    },
+  });
+})();
+</script>
+</body>
+</html>

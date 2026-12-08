@@ -1,0 +1,24 @@
+{
+  "id": "25",
+  "slug": "newtons-cradle",
+  "name": "镜面金钢牛顿摆",
+  "nameEn": "5-Sphere Mirror Chrome & 24K Gold Newton's Cradle",
+  "category": "商业推演 / 蝴蝶效应 / 逻辑分析",
+  "description": "胡桃木底座双拱钢架悬挂四颗镜面铬球与一颗纯金球，左球下摆精准相切撞击，金光脉冲瞬间贯穿中轴弹射金球高高扬起。",
+  "tags": [
+    "刚体碰撞",
+    "镜面金属",
+    "能量传导"
+  ],
+  "palette": [
+    "#1e3a8a",
+    "#fbbf24",
+    "#94a3b8",
+    "#f8f5ee"
+  ],
+  "duration": 6,
+  "fps": 30,
+  "mb": 4,
+  "shutter": 0.5,
+  "audioProfile": "cradle"
+}

@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>01 · 糖果彩玻多米诺 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/gl.js"></script>
+  <script src="../../lib/rm.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, win, E } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    kicker: '01 · DOMINO PHYSICS CAUSTICS',
+    title: '看得见的通透感',
+    sub: '24K 金球滚动撞击彩玻多米诺 · 真实耦合倾倒与彩虹焦散',
+    brand: '',
+  });
+
+  Cine.shaderHandlesJitter = true;
+  const stage = Cine.makeStage('#ebe3dc');
+
+  const RM = CineRM.create(stage, {
+    zIndex: 0,
+    bloom: 0.34,
+    bloomThreshold: 0.92,
+    exposure: 1.04,
+    dof: 0.65,
+    focusDist: 4.95,
+    ca: 0.40,
+    vig: 0.16,
+    grain: 0.010,
+    uniforms: `
+uniform vec3 uRo;
+uniform vec3 uTa;
+uniform vec4 uBall;        // xyz=24K gold ball center, w=radius
+uniform float uBallSpin;   // angular roll displacement for surface highlights
+uniform vec4 uDomA;        // dominoes 0..3 topple tilt angles (radians)
+uniform vec2 uDomB;        // dominoes 4..5 topple tilt angles (radians)
+uniform float uAnvilPulse; // normalized chime glow when domino #5 lands on gold anvil
+`,
+    scene: `
+// Sunlit curved alabaster architecture cyco
+float sdCyco(vec3 p) {
+  float f = p.y;
+  float b = p.z + 3.2;
+  return smin(f, b, 1.85);
+}
+
+// Parabolic curved launch chute tangent to flat plinth top (y = 0.12 at x = -1.46)
+float sdChute(vec3 p) {
+  float x = clamp(p.x, -2.42, -1.46);
+  float u = (-1.46 - x) / 0.96;
+  float topY = 0.105 + 0.38 * u * u;
+  float dx = max(-2.42 - p.x, p.x + 1.46);
+  float dz = abs(p.z) - 0.19;
+  float dy = max((p.y - topY) * 0.84, 0.02 - p.y);
+  vec3 q = vec3(dx, dy, dz);
+  return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - 0.015;
+}
+
+// Domino geometry pivoted cleanly around bottom-right edge (px, 0.12, 0.0); rotZ(+ang) leans clockwise (+X)
+float sdDomino(vec3 p, float px, float ang) {
+  vec3 q = rotZ(ang) * (p - vec3(px, 0.12, 0.0));
+  return sdRoundBox(q - vec3(-0.046, 0.39, 0.0), vec3(0.046, 0.39, 0.21), 0.012);
+}
+
+// Materials:
+// 0 = warm alabaster cove floor, 1 = travertine stone runway + tangent chute + marble anvil base,
+// 2..7 = 6 collinear optical glass dominoes, 8 = 24K brushed gold trigger sphere & right chime anvil
+vec2 mapScene(vec3 p) {
+  vec2 res = vec2(sdCyco(p), 0.0);
+  if (length(p - vec3(0.0, 0.55, 0.0)) > 4.2) return res;
+
+  // Flat stone runway plinth (top at exact y = 0.12) + seamless parabolic launch chute + right anvil stone base
+  float plinth = sdRoundBox(p - vec3(0.0, 0.06, 0.0), vec3(2.55, 0.06, 0.65), 0.03);
+  float chute = sdChute(p);
+  float anvilBase = sdRoundBox(p - vec3(1.48, 0.18, 0.0), vec3(0.15, 0.06, 0.22), 0.015);
+  float dStone = min(plinth, min(chute, anvilBase));
+  if (dStone < res.x) res = vec2(dStone, 1.0);
+
+  // Brushed 24K Gold Anvil Cushion (top at y = 0.30, left lip at x = 1.35) + Gold Trigger Sphere
+  float anvilGold = sdRoundBox(p - vec3(1.48, 0.27, 0.0), vec3(0.13, 0.03, 0.19), 0.010);
+  float dBall = sdSphere(p - uBall.xyz, uBall.w);
+  float dGold = min(anvilGold, dBall);
+  if (dGold < res.x) res = vec2(dGold, 8.0);
+
+  // 6 Collinear Dichroic Optical Glass Dominoes (z = 0.0, S = 0.35 spacing)
+  float pxs[6];
+  pxs[0] = -0.88; pxs[1] = -0.53; pxs[2] = -0.18; pxs[3] = 0.17; pxs[4] = 0.52; pxs[5] = 0.87;
+  float angs[6];
+  angs[0] = uDomA.x; angs[1] = uDomA.y; angs[2] = uDomA.z; angs[3] = uDomA.w; angs[4] = uDomB.x; angs[5] = uDomB.y;
+  for (int i = 0; i < 6; i++) {
+    float dD = sdDomino(p, pxs[i], angs[i]);
+    if (dD < res.x) res = vec2(dD, 2.0 + float(i));
+  }
+  return res;
+}
+
+vec2 mapOpaque(vec3 p) {
+  vec2 res = vec2(sdCyco(p), 0.0);
+  if (length(p - vec3(0.0, 0.55, 0.0)) > 4.2) return res;
+  float plinth = sdRoundBox(p - vec3(0.0, 0.06, 0.0), vec3(2.55, 0.06, 0.65), 0.03);
+  float chute = sdChute(p);
+  float anvilBase = sdRoundBox(p - vec3(1.48, 0.18, 0.0), vec3(0.15, 0.06, 0.22), 0.015);
+  float dStone = min(plinth, min(chute, anvilBase));
+  if (dStone < res.x) res = vec2(dStone, 1.0);
+  float anvilGold = sdRoundBox(p - vec3(1.48, 0.27, 0.0), vec3(0.13, 0.03, 0.19), 0.010);
+  float dBall = sdSphere(p - uBall.xyz, uBall.w);
+  float dGold = min(anvilGold, dBall);
+  if (dGold < res.x) res = vec2(dGold, 8.0);
+  return res;
+}
+
+vec3 calcNorm(vec3 p) {
+  vec2 e = vec2(0.0018, 0.0);
+  return normalize(vec3(
+    mapScene(p + e.xyy).x - mapScene(p - e.xyy).x,
+    mapScene(p + e.yxy).x - mapScene(p - e.yxy).x,
+    mapScene(p + e.yyx).x - mapScene(p - e.yyx).x
+  ));
+}
+
+float calcSoftShadow(vec3 ro, vec3 rd) {
+  float res = 1.0;
+  float t = 0.025;
+  for (int i = 0; i < 18; i++) {
+    float h = mapScene(ro + rd * t).x;
+    res = min(res, 6.5 * h / t);
+    t += clamp(h, 0.025, 0.24);
+    if (res < 0.02 || t > 4.2) break;
+  }
+  return clamp(res, 0.0, 1.0);
+}
+
+float calcAO(vec3 pos, vec3 nor) {
+  float occ = 0.0;
+  float sca = 1.0;
+  for (int i = 0; i < 4; i++) {
+    float h = 0.025 + 0.08 * float(i);
+    float d = mapScene(pos + h * nor).x;
+    occ += (h - d) * sca;
+    sca *= 0.72;
+  }
+  return clamp(1.0 - 2.2 * occ, 0.0, 1.0);
+}
+
+vec3 glassTint(float id) {
+  if (id < 2.5) return vec3(0.98, 0.24, 0.38); // coral-ruby
+  if (id < 3.5) return vec3(0.98, 0.64, 0.08); // marigold-amber
+  if (id < 4.5) return vec3(0.08, 0.80, 0.56); // mint-emerald
+  if (id < 5.5) return vec3(0.06, 0.74, 0.90); // sky-cyan
+  if (id < 6.5) return vec3(0.56, 0.38, 0.98); // indigo-violet
+  return vec3(0.96, 0.32, 0.66);               // peony-rose
+}
+
+vec3 sampleEnv(vec3 dir) {
+  vec3 warm = mix(vec3(0.76, 0.69, 0.64), vec3(0.98, 0.95, 0.92), clamp(dir.y * 0.5 + 0.5, 0.0, 1.0));
+  float sbA = rectSoftbox(dir, normalize(vec3(-0.55, 0.75, -0.35)), vec3(0.0, 1.0, 0.0), vec2(0.50, 0.34), 0.14);
+  float sbB = rectSoftbox(dir, normalize(vec3(0.68, 0.50, 0.50)), vec3(0.0, 1.0, 0.0), vec2(0.32, 0.28), 0.18);
+  return warm + vec3(1.55, 1.48, 1.38) * sbA + vec3(1.10, 0.98, 1.18) * sbB;
+}
+
+vec3 shadeSolid(vec3 pos, vec3 nor, vec3 rd, float mat, vec3 lDir) {
+  float gobo = 0.84 + 0.16 * smoothstep(-0.1, 0.2, sin(pos.x * 3.6 + pos.z * 2.1));
+  vec3 albedo = mat < 0.5 ? vec3(0.89, 0.84, 0.79) * gobo : vec3(0.78, 0.72, 0.68);
+
+  if (mat > 7.5 && mat < 8.5) {
+    // Crisp 24K Brushed Satin Gold for rolling trigger sphere & right chime anvil
+    vec3 reflDir = reflect(rd, nor);
+    vec3 envR = sampleEnv(reflDir);
+    float f = schlick(max(dot(nor, -rd), 0.0), 0.80);
+    float band = 1.0;
+    if (length(pos - uBall.xyz) < uBall.w + 0.025) {
+      vec3 lp = rotZ(-uBallSpin) * (pos - uBall.xyz);
+      band = 0.86 + 0.14 * smoothstep(-0.2, 0.2, sin(atan(lp.y, lp.x) * 4.0) * sin(lp.z * 18.0));
+    }
+    vec3 baseGold = vec3(0.85, 0.56, 0.10) * band;
+    return mix(baseGold * 0.42, envR * vec3(1.25, 0.86, 0.22) * band, 0.72 + 0.24 * f);
+  }
+
+  float sh = calcSoftShadow(pos + nor * 0.004, lDir);
+  float ao = calcAO(pos, nor);
+  float wrap = max(0.0, (dot(nor, lDir) + 0.30) / 1.30);
+
+  // Rainbow Transmission Caustic Pools projected onto plinth along domino topple progression
+  vec3 caustics = vec3(0.0);
+  if (pos.y < 0.20) {
+    float pxs[6];
+    pxs[0] = -0.88; pxs[1] = -0.53; pxs[2] = -0.18; pxs[3] = 0.17; pxs[4] = 0.52; pxs[5] = 0.87;
+    float angs[6];
+    angs[0] = uDomA.x; angs[1] = uDomA.y; angs[2] = uDomA.z; angs[3] = uDomA.w; angs[4] = uDomB.x; angs[5] = uDomB.y;
+    for (int i = 0; i < 6; i++) {
+      float tilt = angs[i];
+      vec2 cCenter = vec2(pxs[i] + 0.16 + sin(tilt) * 0.28, 0.32);
+      vec2 delta = pos.xz - cCenter;
+      delta.x *= 0.80;
+      float glow = exp(-dot(delta, delta) * 28.0);
+      float ring = exp(-pow(length(delta) - 0.14, 2.0) * 70.0) * 0.52;
+      caustics += glassTint(2.0 + float(i)) * (glow * 1.12 + ring) * (0.65 + 0.55 * sin(tilt));
+    }
+    // Warm golden expanding chime shockwave ripple on plinth when Domino #5 strikes the gold anvil!
+    if (uAnvilPulse > 0.001) {
+      float rad = length(pos.xz - vec2(1.42, 0.0));
+      float wave = exp(-pow(rad - uAnvilPulse * 1.9, 2.0) * 45.0) * (1.0 - uAnvilPulse);
+      caustics += vec3(1.55, 1.08, 0.35) * wave * 1.45;
+    }
+  }
+
+  vec3 light = vec3(1.15, 1.09, 1.00) * wrap * (0.36 + 0.64 * sh) + vec3(0.82, 0.78, 0.74) * 0.38 * ao;
+  vec3 col = albedo * light + caustics * 0.72;
+  float fres = schlick(max(dot(nor, -rd), 0.0), 0.03);
+  col += sampleEnv(reflect(rd, nor)) * fres * 0.11;
+  return col;
+}
+
+vec4 renderScene(vec2 fc) {
+  vec2 uv = (fc - 0.5 * uRes) / uRes.y;
+  mat3 ca = camMat(uRo, uTa, 0.0);
+  vec3 rd = ca * normalize(vec3(uv, 2.15));
+  vec3 lDir = normalize(vec3(-0.48, 0.85, -0.45));
+
+  float t = 0.25;
+  float mat = 0.0;
+  for (int i = 0; i < 78; i++) {
+    vec2 h = mapScene(uRo + rd * t);
+    mat = h.y;
+    if (h.x < 0.0014 || t > 13.0) break;
+    t += h.x;
+  }
+
+  vec3 col = vec3(0.89, 0.84, 0.79);
+  float hitDepth = min(t, 12.0);
+
+  if (t < 13.0) {
+    vec3 pos = uRo + rd * t;
+    vec3 nor = calcNorm(pos);
+
+    if (mat >= 1.5 && mat <= 7.5) {
+      float cosT = max(dot(-rd, nor), 0.0);
+      float fres = schlick(cosT, 0.06);
+      vec3 refl = sampleEnv(reflect(rd, nor));
+      vec3 tint = glassTint(mat);
+
+      // Internal refraction ray against studio plinth/background
+      vec3 rdIn = refract(rd, nor, 1.0 / 1.48);
+      vec3 pPass = pos + rdIn * 0.14;
+      float rt = 0.02;
+      float rMat = 0.0;
+      for (int j = 0; j < 20; j++) {
+        vec2 rh = mapOpaque(pPass + rdIn * rt);
+        rMat = rh.y;
+        if (rh.x < 0.005 || rt > 4.5) break;
+        rt += rh.x;
+      }
+      vec3 bgTrans = sampleEnv(rdIn);
+      if (rt < 4.5) {
+        vec3 rp = pPass + rdIn * rt;
+        vec2 e = vec2(0.004, 0.0);
+        vec3 rn = normalize(vec3(
+          mapOpaque(rp + e.xyy).x - mapOpaque(rp - e.xyy).x,
+          mapOpaque(rp + e.yxy).x - mapOpaque(rp - e.yxy).x,
+          mapOpaque(rp + e.yyx).x - mapOpaque(rp - e.yyx).x
+        ));
+        bgTrans = shadeSolid(rp, rn, rdIn, rMat, lDir);
+      }
+
+      vec3 absorption = mix(tint * 0.88 + 0.12, vec3(1.0), 0.18);
+      float spec = pow(max(dot(reflect(-lDir, nor), -rd), 0.0), 42.0) * 1.4;
+      float edgeGlow = pow(1.0 - cosT, 2.4) * 0.48;
+      col = mix(bgTrans * absorption + tint * edgeGlow, refl, clamp(fres * 0.82, 0.0, 0.72)) + vec3(1.0) * spec;
+    } else {
+      col = shadeSolid(pos, nor, rd, mat, lDir);
+    }
+  }
+
+  float fog = smoothstep(5.5, 11.8, hitDepth);
+  col = mix(col, vec3(0.89, 0.84, 0.79), fog * 0.75);
+  return vec4(col, hitDepth);
+}
+`,
+  });
+
+  const { ctx } = Cine.canvas2d(stage, 2);
+
+  // Exact Coupled Rigid-Body Domino Chain Parameters (6 collinear tiles, zero Z-offset, zero pass-through)
+  const T_DOM = 0.092;
+  const H_DOM = 0.78;
+  const S_DOM = 0.35;
+  const PXS = [-0.88, -0.53, -0.18, 0.17, 0.52, 0.87];
+  const THETA_HIT = Math.asin((S_DOM - T_DOM) / H_DOM); // ~0.3371 rad (when domino i strikes upright domino i+1)
+  const DT_STEP = 0.24;
+  const T0 = 2.05; // exact moment rolling gold ball contacts Domino #0's left face
+  const THETA_MAX5 = Math.atan2(1.35 - 0.87, 0.30 - 0.12); // ~1.212 rad flush on gold anvil corner (1.35, 0.30)
+  const R_BALL = 0.135;
+  const BX_HIT = (PXS[0] - T_DOM) - R_BALL; // -1.107
+
+  function chuteTop(x) {
+    const u = Math.max(0, (-1.46 - x) / 0.96);
+    return 0.12 + 0.38 * u * u;
+  }
+
+  function solveDominoTilts(t) {
+    const tilts = [0, 0, 0, 0, 0, 0];
+    // 1. Solve terminal domino #5 (triggered at T0 + 5 * DT_STEP = 3.25s, settles flush onto anvil at 3.77s)
+    const tStart5 = T0 + 5 * DT_STEP;
+    if (t > tStart5) {
+      const u = clamp((t - tStart5) / 0.52, 0, 1);
+      const settle = t > 3.77 ? -Math.sin(clamp((t - 3.77) / 0.36, 0, 1) * Math.PI) * 0.025 * Math.exp(-(t - 3.77) * 5) : 0;
+      tilts[5] = THETA_MAX5 * (0.48 * u + 0.52 * u * u) + settle;
+    }
+    // 2. Back-solve coupled contact constraint from i = 4 down to 0 so NO domino ever penetrates its neighbor!
+    for (let i = 4; i >= 0; i--) {
+      const ts = T0 + i * DT_STEP;
+      const tNext = T0 + (i + 1) * DT_STEP;
+      if (t <= ts) {
+        tilts[i] = 0;
+      } else if (t <= tNext) {
+        const u = (t - ts) / DT_STEP;
+        tilts[i] = THETA_HIT * (0.55 * u + 0.45 * u * u);
+      } else {
+        const arg = clamp((S_DOM * Math.cos(tilts[i + 1]) - T_DOM) / H_DOM, -0.98, 0.98);
+        tilts[i] = tilts[i + 1] + Math.asin(arg);
+      }
+    }
+    return tilts;
+  }
+
+  Cine.scene({
+    title: '01 · 糖果彩玻多米诺',
+    duration: 10,
+    fps: 30,
+    fonts: [`900 72px ${K.FONT_SANS}`, `700 16px ${K.FONT_MONO}`],
+    cues: [
+      { t: 0.55, sfx: 'glass_roll', gain: 0.72, pan: -0.45 },
+      { t: 2.05, sfx: 'domino_clink', gain: 0.78, pan: -0.36 },
+      { t: 2.29, sfx: 'domino_clink', gain: 0.78, pan: -0.22 },
+      { t: 2.53, sfx: 'domino_clink', gain: 0.80, pan: -0.08 },
+      { t: 2.77, sfx: 'domino_clink', gain: 0.82, pan: 0.08 },
+      { t: 3.01, sfx: 'domino_clink', gain: 0.82, pan: 0.22 },
+      { t: 3.25, sfx: 'domino_clink', gain: 0.85, pan: 0.36 },
+      { t: 3.77, sfx: 'bell_gong', gain: 0.88, pan: 0.45 },
+    ],
+    render(t) {
+      const camP = win(t, 0, 10, E.inOutSine);
+      const ro = [lerp(-0.48, 0.42, camP), lerp(1.48, 1.32, camP), lerp(4.85, 4.45, win(t, 0.5, 8.5, E.inOutCubic))];
+      const ta = [lerp(-0.22, 0.24, camP), 0.44, 0.0];
+
+      // Exact Ball Kinematics: descends curved chute -> strikes Domino #0 at 2.05s -> elastic rebound backward to rest
+      let bx, by;
+      if (t <= T0) {
+        const u = win(t, 0.55, 1.50, E.inQuad);
+        bx = lerp(-2.30, BX_HIT, u);
+      } else {
+        const rec = E.outCubic(clamp((t - T0) / 1.15, 0, 1));
+        bx = lerp(BX_HIT, -1.31, rec);
+      }
+      if (bx < -1.46) {
+        const uCh = (-1.46 - bx) / 0.96;
+        const slope = Math.atan((2 * 0.38 * uCh) / 0.96);
+        by = chuteTop(bx) + R_BALL * Math.cos(slope);
+      } else {
+        by = 0.12 + R_BALL;
+      }
+      const ballSpin = -(bx + 2.30) / R_BALL;
+      const tilts = solveDominoTilts(t);
+      const anvilPulse = clamp((t - 3.77) / 1.45, 0, 1);
+
+      RM.render(t, {
+        uRo: ro,
+        uTa: ta,
+        uBall: [bx, by, 0.0, R_BALL],
+        uBallSpin: ballSpin,
+        uDomA: [tilts[0], tilts[1], tilts[2], tilts[3]],
+        uDomB: [tilts[4], tilts[5]],
+        uAnvilPulse: anvilPulse,
+      });
+
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      const tIn = win(t, 0.40, 0.90, E.outCubic);
+      if (tIn > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = tIn;
+        const dy = lerp(18, 0, tIn);
+
+        ctx.fillStyle = '#9d174d';
+        ctx.font = `700 16px ${K.FONT_MONO}`;
+        K.drawTrackingText(ctx, C.kicker, W * 0.5, 114 + dy, 4.0, 'center');
+
+        ctx.fillStyle = '#1f161b';
+        ctx.font = `900 72px ${K.FONT_SANS}`;
+        ctx.textAlign = 'center';
+        ctx.fillText(C.title, W * 0.5, 192 + dy);
+
+        ctx.fillStyle = 'rgba(31, 22, 27, 0.68)';
+        ctx.font = `400 22px ${K.FONT_SANS}`;
+        K.drawTrackingText(ctx, C.sub, W * 0.5, 242 + dy, 1.4, 'center');
+        ctx.restore();
+      }
+      K.drawCornerSignature(ctx, C.brand, t, 0.28);
+    },
+  });
+})();
+</script>
+</body>
+</html>

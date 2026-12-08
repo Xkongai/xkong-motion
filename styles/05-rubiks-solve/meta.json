@@ -1,0 +1,24 @@
+{
+  "id": "05",
+  "slug": "rubiks-solve",
+  "name": "三阶魔方归位",
+  "nameEn": "3D Speedcube 3-Slice Twist & Six-Face Solve",
+  "category": "破局思维 / 商业复盘 / 高效方法论",
+  "description": "打乱的二十七块黑底三阶立体魔方悬浮旋转，顶层、右翼、正面连续三次九十度清脆旋切咬合，瞬间六面同色归位定格。",
+  "tags": [
+    "三维魔方",
+    "切片旋拧",
+    "六面归位"
+  ],
+  "palette": [
+    "#1e293b",
+    "#ef4444",
+    "#2563eb",
+    "#facc15"
+  ],
+  "duration": 6,
+  "fps": 30,
+  "mb": 4,
+  "shutter": 0.5,
+  "audioProfile": "jackpot"
+}

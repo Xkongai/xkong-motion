@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <title>xkong-motion Transition Card</title>
+  <script src="../lib/cine.js"></script>
+  <script src="../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, clamp, lerp, win, E, spring } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    mode: 'intro', // intro | slate | outro
+    dur: 2.5,
+    id: '01',
+    name: '糖果彩玻多米诺',
+    nameEn: 'CANDY 3D DOMINO CAUSTICS',
+    category: '品牌电商 / 3C 美学',
+    description: '24K 金球滚动撞击彩玻多米诺，六块连续耦合倾倒与彩虹焦散',
+    tags: 'WebGL2 光追 · 彩虹焦散 · 物理耦合',
+    palette: ['#cfa0ad', '#5ec2b0', '#f4897b', '#f0c257'],
+    title: 'PURE-CODE MOTION',
+    sub: '30 种纯代码算出来的自媒体电影级动态视频引擎',
+    footer: 'MIT OPEN SOURCE · ZERO COPYRIGHT RISK',
+  });
+
+  const stage = Cine.makeStage('#05060b');
+  const { ctx } = Cine.canvas2d(stage, 1);
+
+  const dur = parseFloat(C.dur) || (C.mode === 'slate' ? 1.0 : C.mode === 'outro' ? 2.0 : 2.5);
+  const cues = C.mode === 'slate' ? [{ t: 0.05, sfx: 'ui_tick', gain: 0.4 }] : [];
+
+  Cine.scene({
+    title: `Card · ${C.mode}`,
+    duration: dur,
+    fps: 30,
+    fonts: [`800 96px ${K.FONT_DISPLAY}`, `700 72px ${K.FONT_SANS}`],
+    cues,
+    render(t) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(Cine.RS, 0, 0, Cine.RS, 0, 0);
+
+      // Rich dark editorial studio background
+      const pal = Array.isArray(C.palette) ? C.palette : ['#05070e', '#38bdf8', '#818cf8', '#f472b6'];
+      const accentA = pal[1] || '#38bdf8';
+      const accentB = pal[2] || '#818cf8';
+
+      const bg = ctx.createRadialGradient(W * 0.5, H * 0.45, 60, W * 0.5, H * 0.5, 1150);
+      bg.addColorStop(0, '#0f1422');
+      bg.addColorStop(1, '#040509');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Soft ambient accent blooms
+      const glow = ctx.createRadialGradient(W * 0.35, H * 0.35, 10, W * 0.35, H * 0.35, 620);
+      glow.addColorStop(0, K.rgba(accentA, 0.16));
+      glow.addColorStop(1, K.rgba(accentA, 0));
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, W, H);
+
+      const glow2 = ctx.createRadialGradient(W * 0.72, H * 0.68, 10, W * 0.72, H * 0.68, 560);
+      glow2.addColorStop(0, K.rgba(accentB, 0.14));
+      glow2.addColorStop(1, K.rgba(accentB, 0));
+      ctx.fillStyle = glow2;
+      ctx.fillRect(0, 0, W, H);
+
+      // Hairline studio framing grid
+      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(72, 64, W - 144, H - 128);
+
+      const fade = win(t, 0, Math.min(0.35, dur * 0.25), E.outCubic) * (1 - win(t, Math.max(0, dur - 0.28), 0.28, E.inCubic));
+      ctx.save();
+      ctx.globalAlpha = clamp(fade, 0, 1);
+
+      if (C.mode === 'intro' || C.mode === 'outro') {
+        const sp = spring(t, { k: 150, c: 16 });
+        const yOff = lerp(34, 0, clamp(sp, 0, 1.04));
+        ctx.translate(W / 2, H / 2 + yOff);
+
+        // Top badge
+        ctx.font = `600 17px ${K.FONT_MONO}`;
+        ctx.fillStyle = accentA;
+        K.drawTrackingText(ctx, C.mode === 'intro' ? 'PURE-CODE VIDEO ENGINE' : 'THANK YOU FOR WATCHING', 0, -135, 5, 'center');
+
+        // Title
+        const tSize = K.fitTextSize(ctx, C.title, 1500, 108, 800, K.FONT_DISPLAY, 48);
+        ctx.font = `800 ${tSize}px ${K.FONT_DISPLAY}`;
+        const tg = ctx.createLinearGradient(-420, -40, 420, 40);
+        tg.addColorStop(0, '#f8fafc');
+        tg.addColorStop(0.5, '#ffffff');
+        tg.addColorStop(1, '#93c5fd');
+        ctx.fillStyle = tg;
+        K.drawTrackingText(ctx, C.title, 0, -24, 6, 'center');
+
+        // Sub
+        ctx.font = `400 32px ${K.FONT_SANS}`;
+        ctx.fillStyle = 'rgba(226,232,240,0.88)';
+        K.drawTrackingText(ctx, C.sub, 0, 52, 2.5, 'center');
+
+        // Footer pill
+        ctx.font = `500 15px ${K.FONT_MONO}`;
+        ctx.fillStyle = 'rgba(148,163,184,0.72)';
+        K.drawTrackingText(ctx, C.footer, 0, 146, 3.5, 'center');
+      } else {
+        // Style info slate
+        const sp = spring(t, { k: 185, c: 18 });
+        const xOff = lerp(-36, 0, clamp(sp, 0, 1.02));
+        ctx.translate(220 + xOff, H / 2);
+
+        // Giant translucent style number
+        ctx.font = `800 220px ${K.FONT_DISPLAY}`;
+        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        ctx.textAlign = 'left';
+        ctx.fillText(C.id, -24, 68);
+
+        // Category pill
+        ctx.font = `600 18px ${K.FONT_MONO}`;
+        ctx.fillStyle = accentA;
+        K.drawTrackingText(ctx, `STYLE ${C.id}  ·  ${C.category}`, 0, -98, 3, 'left');
+
+        // Style Chinese Name
+        ctx.font = `800 84px ${K.FONT_SANS}`;
+        ctx.fillStyle = '#f8fafc';
+        ctx.textAlign = 'left';
+        ctx.fillText(C.name, 0, -6);
+
+        // English Name
+        ctx.font = `600 24px ${K.FONT_MONO}`;
+        ctx.fillStyle = 'rgba(148,163,184,0.85)';
+        K.drawTrackingText(ctx, String(C.nameEn || '').toUpperCase(), 0, 46, 4, 'left');
+
+        // Description
+        ctx.font = `400 26px ${K.FONT_SANS}`;
+        ctx.fillStyle = 'rgba(226,232,240,0.84)';
+        ctx.fillText(C.description, 0, 108);
+
+        // Color Palette Dots
+        for (let i = 0; i < pal.length; i++) {
+          ctx.fillStyle = pal[i];
+          ctx.beginPath();
+          ctx.arc(14 + i * 36, 162, 11, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+      }
+
+      ctx.restore();
+      K.drawVignette(ctx, W, H, 0.35);
+    },
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+{
+  "id": "18",
+  "slug": "shatter-glass",
+  "name": "内侧敲屏破壁",
+  "nameEn": "Frosted Barrier Knock & 3D Sunburst Shatter",
+  "category": "高燃破题 / 视觉冲击 / 观点反转",
+  "description": "深蓝磨砂封印屏后透出炽金极光，重锤三次撞击迸发熔金裂纹，八十块真实三维碎片迎面炸飞，揭晓高饱和骄阳主视觉。",
+  "tags": [
+    "熔金裂纹",
+    "3D碎屏",
+    "骄阳破壁"
+  ],
+  "palette": [
+    "#ffd600",
+    "#ef233c",
+    "#111c3a",
+    "#faf5e8"
+  ],
+  "duration": 6,
+  "fps": 30,
+  "mb": 4,
+  "shutter": 0.5,
+  "audioProfile": "shatter"
+}

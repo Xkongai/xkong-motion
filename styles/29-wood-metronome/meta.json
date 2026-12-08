@@ -1,0 +1,24 @@
+{
+  "id": "29",
+  "slug": "wood-metronome",
+  "name": "胡桃木机械节拍器",
+  "nameEn": "3D Pyramid Walnut & Brass Metronome 120BPM Acoustic Pulse",
+  "category": "剪辑节奏 / 叙事卡点 / 视听美学",
+  "description": "立体锥形胡桃木机械节拍器金质游码滑锁至120拍，镀铬摆杆左右清脆往复摆动，每次到顶激起彩色声波光弧。",
+  "tags": [
+    "锥形木箱",
+    "游码滑锁",
+    "120拍声波"
+  ],
+  "palette": [
+    "#92400e",
+    "#f59e0b",
+    "#ef4444",
+    "#fbf7ef"
+  ],
+  "duration": 6,
+  "fps": 30,
+  "mb": 4,
+  "shutter": 0.5,
+  "audioProfile": "metronome"
+}

@@ -1,0 +1,24 @@
+{
+  "id": "20",
+  "slug": "split-flap",
+  "name": "机械翻牌巨幕",
+  "nameEn": "Vintage Brass & Ivory Solari Departure Board",
+  "category": "榜单发布 / 商业周刊 / 趋势启航",
+  "description": "香槟黄铜航站楼框架内红蓝绿金四色航线牌与米白字符格清脆跳动，对角翻页波浪一次翻出焦糖金航站楼海报。",
+  "tags": [
+    "多色翻牌",
+    "黄铜航站",
+    "波浪转场"
+  ],
+  "palette": [
+    "#ffb703",
+    "#e63946",
+    "#f4efe4",
+    "#1b1e26"
+  ],
+  "duration": 6,
+  "fps": 30,
+  "mb": 3,
+  "shutter": 0.5,
+  "audioProfile": "splitflap"
+}

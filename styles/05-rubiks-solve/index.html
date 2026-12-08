@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>05 · 三阶魔方归位 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, inv, E } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    hudTop: 'CUBIC SOLVER // 3-STEP STRUCTURAL ALIGNMENT',
+    m1: 'MOVE 01 · 顶层旋切 · 剥离次要矛盾',
+    m2: 'MOVE 02 · 右翼翻转 · 打通核心链路',
+    m3: 'MOVE 03 · 正面咬合 · 全局六面归位！',
+    kicker: 'PROBLEM SOLVING · 破局思维',
+    title: '破局方法论',
+    sub: '找准关键切面 · 三步拧顺复杂难题',
+    brand: '',
+  });
+
+  const stage = Cine.makeStage('#131c31');
+  const { ctx } = Cine.canvas2d(stage, 1);
+
+  // 3 exact 90-degree slice moves that solve the cube!
+  const MOVES = [
+    { axis: 'y', layer: -1, dir: 1, t0: 0.30, t1: 0.86, label: C.m1, col: '#facc15' },
+    { axis: 'x', layer: 1,  dir: 1, t0: 0.98, t1: 1.54, label: C.m2, col: '#38bdf8' },
+    { axis: 'z', layer: 1,  dir: -1, t0: 1.66, t1: 2.22, label: C.m3, col: '#10b981' },
+  ];
+
+  const T_SOLVED = 2.22;
+  const T_HERO0 = 3.04;
+  const T_HERO1 = 3.68;
+
+  let SCRAMBLED_CUBIES = [];
+
+  function rotVec(v, axis, ang) {
+    const [x, y, z] = v;
+    const c = Math.cos(ang);
+    const s = Math.sin(ang);
+    if (axis === 'x') return [x, y * c - z * s, y * s + z * c];
+    if (axis === 'y') return [x * c + z * s, y, -x * s + z * c];
+    return [x * c - y * s, x * s + y * c, z];
+  }
+
+  function rotMatPoint(v, yaw, pitch, roll) {
+    let p = rotVec(v, 'y', yaw);
+    p = rotVec(p, 'x', pitch);
+    p = rotVec(p, 'z', roll);
+    return p;
+  }
+
+  function cloneCubies(list) {
+    return list.map((cb) => ({
+      pos: [cb.pos[0], cb.pos[1], cb.pos[2]],
+      faces: cb.faces.map((f) => ({
+        n: [f.n[0], f.n[1], f.n[2]],
+        u: [f.u[0], f.u[1], f.u[2]],
+        v: [f.v[0], f.v[1], f.v[2]],
+        sticker: f.sticker,
+      })),
+    }));
+  }
+
+  function applyDiscreteQuarterTurn(cubies, axis, layer, dir) {
+    const ang = dir * (Math.PI / 2);
+    const axisIdx = axis === 'x' ? 0 : (axis === 'y' ? 1 : 2);
+    for (const cb of cubies) {
+      if (Math.round(cb.pos[axisIdx]) !== layer) continue;
+      const np = rotVec(cb.pos, axis, ang);
+      cb.pos = [Math.round(np[0]), Math.round(np[1]), Math.round(np[2])];
+      for (const f of cb.faces) {
+        const nn = rotVec(f.n, axis, ang);
+        const nu = rotVec(f.u, axis, ang);
+        const nv = rotVec(f.v, axis, ang);
+        f.n = [Math.round(nn[0]), Math.round(nn[1]), Math.round(nn[2])];
+        f.u = [Math.round(nu[0]), Math.round(nu[1]), Math.round(nu[2])];
+        f.v = [Math.round(nv[0]), Math.round(nv[1]), Math.round(nv[2])];
+      }
+    }
+  }
+
+  function createSolvedThenScramble() {
+    const cubies = [];
+    for (let ix = -1; ix <= 1; ix++) {
+      for (let iy = -1; iy <= 1; iy++) {
+        for (let iz = -1; iz <= 1; iz++) {
+          const faces = [
+            { n: [0, 0, 1],  u: [1, 0, 0],  v: [0, 1, 0],  sticker: iz === 1  ? '#ef4444' : null }, // Front: Signal Red
+            { n: [0, 0, -1], u: [-1, 0, 0], v: [0, 1, 0],  sticker: iz === -1 ? '#f97316' : null }, // Back: Tangerine
+            { n: [1, 0, 0],  u: [0, 0, -1], v: [0, 1, 0],  sticker: ix === 1  ? '#2563eb' : null }, // Right: Royal Blue
+            { n: [-1, 0, 0], u: [0, 0, 1],  v: [0, 1, 0],  sticker: ix === -1 ? '#10b981' : null }, // Left: Emerald
+            { n: [0, -1, 0], u: [1, 0, 0],  v: [0, 0, 1],  sticker: iy === -1 ? '#facc15' : null }, // Top: Sun Gold
+            { n: [0, 1, 0],  u: [1, 0, 0],  v: [0, 0, -1], sticker: iy === 1  ? '#f8fafc' : null }, // Bottom: Pure White
+          ];
+          cubies.push({ pos: [ix, iy, iz], faces });
+        }
+      }
+    }
+    // Scramble by applying exact inverse of MOVES in reverse order!
+    for (let i = MOVES.length - 1; i >= 0; i--) {
+      const m = MOVES[i];
+      applyDiscreteQuarterTurn(cubies, m.axis, m.layer, -m.dir);
+    }
+    return cubies;
+  }
+
+  function shadeHex(hex, mul) {
+    const v = parseInt(hex.slice(1), 16);
+    const r = clamp(Math.round(((v >> 16) & 255) * mul), 0, 255);
+    const g = clamp(Math.round(((v >> 8) & 255) * mul), 0, 255);
+    const b = clamp(Math.round((v & 255) * mul), 0, 255);
+    return `rgb(${r},${g},${b})`;
+  }
+
+  function renderRubiksCube(c, cx, cy, t, yaw, pitch, roll, cubieSize, gapFactor) {
+    const state = cloneCubies(SCRAMBLED_CUBIES);
+    let activeMove = null;
+    let activeAng = 0;
+
+    for (const m of MOVES) {
+      if (t >= m.t1) {
+        applyDiscreteQuarterTurn(state, m.axis, m.layer, m.dir);
+      } else if (t > m.t0) {
+        activeMove = m;
+        const u = E.outBack(inv(m.t0, m.t1, t), 1.12);
+        activeAng = m.dir * (Math.PI / 2) * u;
+        break;
+      } else {
+        break;
+      }
+    }
+
+    const fov = 980;
+    const light = [-0.38, -0.56, 0.74];
+    const half = cubieSize * 0.5;
+    const step = cubieSize * gapFactor;
+    const quads = [];
+
+    // Glowing golden energy core visible during celebratory gap pulse!
+    if (gapFactor > 1.04) {
+      const cg = c.createRadialGradient(cx, cy, 8, cx, cy, cubieSize * 2.2);
+      cg.addColorStop(0, 'rgba(253, 224, 71, 0.95)');
+      cg.addColorStop(0.45, 'rgba(245, 158, 11, 0.45)');
+      cg.addColorStop(1, 'rgba(245, 158, 11, 0)');
+      c.fillStyle = cg;
+      c.beginPath(); c.arc(cx, cy, cubieSize * 2.2, 0, Math.PI * 2); c.fill();
+    }
+
+    for (const cb of state) {
+      const axisIdx = activeMove ? (activeMove.axis === 'x' ? 0 : (activeMove.axis === 'y' ? 1 : 2)) : -1;
+      const inSlice = activeMove && Math.round(cb.pos[axisIdx]) === activeMove.layer;
+
+      let center3 = [cb.pos[0] * step, cb.pos[1] * step, cb.pos[2] * step];
+      if (inSlice) center3 = rotVec(center3, activeMove.axis, activeAng);
+
+      for (const f of cb.faces) {
+        let fn = f.n;
+        let fu = f.u;
+        let fv = f.v;
+        if (inSlice) {
+          fn = rotVec(fn, activeMove.axis, activeAng);
+          fu = rotVec(fu, activeMove.axis, activeAng);
+          fv = rotVec(fv, activeMove.axis, activeAng);
+        }
+
+        // World transform
+        const wn = rotMatPoint(fn, yaw, pitch, roll);
+        const wc = rotMatPoint(
+          [center3[0] + fn[0] * half, center3[1] + fn[1] * half, center3[2] + fn[2] * half],
+          yaw, pitch, roll
+        );
+
+        // Perspective backface cull: vector from camera (0,0,fov) to face center wc is (wc.x, wc.y, wc.z - fov)
+        const viewDot = wn[0] * (-wc[0]) + wn[1] * (-wc[1]) + wn[2] * (fov - wc[2]);
+        if (viewDot <= 0) continue;
+
+        const makeQuad = (scaleUV, liftN) => {
+          const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+          return corners.map(([su, sv]) => {
+            const lx = center3[0] + fn[0] * (half + liftN) + (fu[0] * su + fv[0] * sv) * half * scaleUV;
+            const ly = center3[1] + fn[1] * (half + liftN) + (fu[1] * su + fv[1] * sv) * half * scaleUV;
+            const lz = center3[2] + fn[2] * (half + liftN) + (fu[2] * su + fv[2] * sv) * half * scaleUV;
+            const wp = rotMatPoint([lx, ly, lz], yaw, pitch, roll);
+            const persp = fov / (fov - wp[2]);
+            return [cx + wp[0] * persp, cy + wp[1] * persp];
+          });
+        };
+
+        const ndotl = Math.max(0, wn[0] * light[0] + wn[1] * light[1] + wn[2] * light[2]);
+        const spec = Math.pow(Math.max(0, wn[2]), 5) * 0.16;
+
+        quads.push({
+          z: wc[2],
+          basePts: makeQuad(1.0, 0),
+          stickerPts: f.sticker ? makeQuad(0.82, 0.6) : null,
+          baseCol: shadeHex('#1e293b', 0.62 + 0.55 * ndotl),
+          stickerCol: f.sticker ? shadeHex(f.sticker, 0.78 + 0.34 * ndotl + spec) : null,
+        });
+      }
+    }
+
+    quads.sort((a, b) => a.z - b.z);
+
+    for (const q of quads) {
+      // Glossy dark ABS cubie body bevel
+      c.beginPath();
+      q.basePts.forEach((p, idx) => (idx === 0 ? c.moveTo(p[0], p[1]) : c.lineTo(p[0], p[1])));
+      c.closePath();
+      c.fillStyle = q.baseCol;
+      c.fill();
+      c.strokeStyle = '#090d16';
+      c.lineWidth = 2.2;
+      c.lineJoin = 'round';
+      c.stroke();
+
+      // Inset high-gloss vinyl sticker tile
+      if (q.stickerPts) {
+        c.beginPath();
+        q.stickerPts.forEach((p, idx) => (idx === 0 ? c.moveTo(p[0], p[1]) : c.lineTo(p[0], p[1])));
+        c.closePath();
+        c.fillStyle = q.stickerCol;
+        c.fill();
+        c.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+        c.lineWidth = 1.4;
+        c.stroke();
+      }
+    }
+  }
+
+  Cine.scene({
+    title: '05 · 三阶魔方归位',
+    duration: 6,
+    fps: 30,
+    fonts: [`900 144px ${K.FONT_SANS}`, `900 32px ${K.FONT_SANS}`, `800 22px ${K.FONT_MONO}`],
+    cues: [
+      { t: 0.32, sfx: 'drum_clack', gain: 0.84, pan: -0.25 },
+      { t: 0.84, sfx: 'reel_stop', gain: 0.86, pan: -0.20 },
+      { t: 1.00, sfx: 'drum_clack', gain: 0.84, pan: 0.25 },
+      { t: 1.52, sfx: 'reel_stop', gain: 0.88, pan: 0.20 },
+      { t: 1.68, sfx: 'drum_clack', gain: 0.86, pan: 0 },
+      { t: 2.20, sfx: 'harmonic_lock', gain: 0.96, pan: 0 },
+      { t: 2.24, sfx: 'star_chime', gain: 0.84, pan: 0 },
+      { t: 3.04, sfx: 'whoosh_up', gain: 0.78, pan: 0 },
+      { t: 3.64, sfx: 'orb_land', gain: 0.86, pan: -0.25 },
+    ],
+    setup() {
+      SCRAMBLED_CUBIES = createSolvedThenScramble();
+    },
+    render(t) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      const heroU = E.inOutCubic(inv(T_HERO0, T_HERO1, t));
+      const isSolved = t >= T_SOLVED;
+
+      // 1. Deep Cobalt-Indigo Studio -> Bright Warm Sunlit Cream-Gold Poster in Act 4!
+      if (heroU < 0.999) {
+        const bg = ctx.createRadialGradient(960, 520, 80, 960, 540, 1180);
+        bg.addColorStop(0, isSolved ? '#1e3a8a' : '#1e293b');
+        bg.addColorStop(0.55, '#131c31');
+        bg.addColorStop(1, '#090e1a');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, W, H);
+
+        // Subtle isometric orbital rings behind cube
+        ctx.save();
+        ctx.translate(960, 515);
+        ctx.strokeStyle = isSolved ? 'rgba(250, 204, 21, 0.28)' : 'rgba(56, 189, 248, 0.16)';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(0, 0, 355, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([10, 12]);
+        ctx.beginPath(); ctx.arc(0, 0, 430, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+
+        // Top HUD bar
+        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        ctx.fillRect(0, 0, W, 68);
+        ctx.fillStyle = '#38bdf8';
+        ctx.font = `800 20px ${K.FONT_MONO}`;
+        ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        ctx.fillText(C.hudTop, 64, 35);
+        ctx.fillStyle = isSolved ? '#4ade80' : '#facc15';
+        ctx.textAlign = 'right';
+        ctx.fillText(isSolved ? 'STATE: 6/6 FACES SOLVED ✔' : 'STATE: ALIGNING SLICES...', W - 64, 35);
+      }
+
+      if (heroU > 0.005) {
+        ctx.save();
+        ctx.globalAlpha = heroU;
+        const pbg = ctx.createLinearGradient(0, 0, W, H);
+        pbg.addColorStop(0, '#fffef7');
+        pbg.addColorStop(1, '#fef3c7');
+        ctx.fillStyle = pbg;
+        ctx.fillRect(0, 0, W, H);
+
+        // 6 Rubik's color accent blocks along left edge!
+        const rCols = ['#ef4444', '#f97316', '#facc15', '#10b981', '#2563eb', '#1e293b'];
+        rCols.forEach((col, i) => {
+          ctx.fillStyle = col;
+          ctx.fillRect(0, i * (H / 6), 28, H / 6 + 1);
+        });
+        ctx.restore();
+      }
+
+      // Golden radial shockwave when 3rd move solves all 6 faces at T_SOLVED!
+      if (t >= T_SOLVED && t < T_SOLVED + 0.78) {
+        const su = inv(T_SOLVED, T_SOLVED + 0.78, t);
+        ctx.save();
+        ctx.strokeStyle = `rgba(250, 204, 21, ${0.9 * (1 - su)})`;
+        ctx.lineWidth = 10 * (1 - su) + 2;
+        ctx.beginPath();
+        ctx.arc(960, 515, 220 + E.outQuart(su) * 480, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 2. Render True 3D 27-Cubie Rubik's Cube!
+      const cubeX = lerp(960, 475, heroU);
+      const cubeY = lerp(505, 540, heroU);
+      const cSize = lerp(126, 108, heroU);
+
+      // Celebratory core-glow expansion right after solve (2.22 -> 2.78s)
+      let gap = 1.03;
+      if (t >= T_SOLVED && t < T_SOLVED + 0.56) {
+        gap = 1.03 + 0.16 * Math.sin(inv(T_SOLVED, T_SOLVED + 0.56, t) * Math.PI);
+      }
+
+      const yaw = -0.66 + Math.sin(t * 1.15) * 0.14 + heroU * 0.22;
+      const pitch = -0.48 + Math.cos(t * 0.95) * 0.05;
+      const roll = 0.06 * Math.sin(t * 0.8);
+
+      // Grounded shadow on Act 4 poster
+      if (heroU > 0.2) {
+        ctx.save();
+        ctx.globalAlpha = heroU;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.12)';
+        ctx.beginPath();
+        ctx.ellipse(cubeX, cubeY + 265, 195, 42, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      renderRubiksCube(ctx, cubeX, cubeY, t, yaw, pitch, roll, cSize, gap);
+
+      // 3. Step Callout Pill below Cube during Act 1–3 (0.18 -> 2.98s)
+      if (t >= 0.18 && t < 3.00) {
+        const fade = Math.min(inv(0.18, 0.32, t), 1 - inv(2.82, 3.00, t));
+        const curMove = t < 0.94 ? MOVES[0] : (t < 1.62 ? MOVES[1] : MOVES[2]);
+        ctx.save();
+        ctx.globalAlpha = clamp(fade, 0, 1);
+        ctx.translate(960, 912);
+        ctx.font = `900 30px ${K.FONT_SANS}`;
+        const bw = ctx.measureText(curMove.label).width + 92;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+        ctx.fill(K.roundRectPath(-bw / 2, -34, bw, 68, 34));
+        ctx.strokeStyle = curMove.col;
+        ctx.lineWidth = 3.5;
+        ctx.stroke(K.roundRectPath(-bw / 2, -34, bw, 68, 34));
+        ctx.fillStyle = curMove.col;
+        ctx.beginPath(); ctx.arc(-bw / 2 + 36, 0, 11, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        ctx.fillText(curMove.label, -bw / 2 + 60, 2);
+        ctx.restore();
+      }
+
+      // 4. Act 4 Hero Typography on the Right (3.16 -> 6.00s)
+      const tyAlpha = E.outCubic(inv(3.16, 3.68, t));
+      if (tyAlpha > 0.01) {
+        const rx = 860;
+        const slide = (1 - E.outExpo(inv(3.16, 3.82, t))) * 72;
+
+        ctx.save();
+        ctx.globalAlpha = tyAlpha;
+
+        ctx.fillStyle = '#2563eb';
+        ctx.fill(K.roundRectPath(rx + slide, 314, 420, 48, 24));
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `900 21px ${K.FONT_SANS}`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(C.kicker, rx + slide + 210, 339);
+
+        ctx.font = `900 144px ${K.FONT_SANS}`;
+        ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+        ctx.fillStyle = 'rgba(37, 99, 235, 0.15)';
+        ctx.fillText(C.title, rx + slide + 8, 536);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillText(C.title, rx + slide, 528);
+
+        // 3x2 mini Rubik's color bar under title
+        ['#ef4444', '#facc15', '#10b981', '#2563eb', '#f97316'].forEach((col, i) => {
+          ctx.fillStyle = col;
+          ctx.fill(K.roundRectPath(rx + slide + i * 148, 566, 134, 16, 6));
+        });
+
+        ctx.font = `800 34px ${K.FONT_SANS}`;
+        const sw = Math.min(940, ctx.measureText(C.sub).width + 88);
+        ctx.fillStyle = '#0f172a';
+        ctx.fill(K.roundRectPath(rx + slide, 624, sw, 68, 18));
+        ctx.fillStyle = '#fde047';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(C.sub, rx + slide + sw * 0.5, 659);
+
+        ctx.restore();
+      }
+
+      if (!Cine.NOLABEL && C.brand) {
+        ctx.save();
+        ctx.globalAlpha = 0.58;
+        ctx.fillStyle = heroU > 0.5 ? '#334155' : '#94a3b8';
+        ctx.font = `700 13px ${K.FONT_MONO}`;
+        K.drawTrackingText(ctx, C.brand, W - 48, H - 36, 1.5, 'right');
+        ctx.restore();
+      }
+    },
+  });
+})();
+</script>
+</body>
+</html>

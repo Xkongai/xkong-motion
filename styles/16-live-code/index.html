@@ -1,0 +1,732 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>16 · 代码自绘跃迁 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, inv, win, E, spring } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    fileName: 'stage_core',
+    commentLine: '// 三秒，用代码点燃视觉引力',
+    stageBadge: 'LIVE VIEWPORT · 60FPS',
+    hit1: 'HIT #01',
+    hit2: 'HIT #02',
+    hit3: 'HIT #03',
+    kicker: 'MOTION LAB · 视觉工程',
+    title: '万象代码造物',
+    sub: '让每一次开场 · 都自带引力场',
+    statusDone: '✓ BUILD READY · 60FPS',
+    brand: '',
+  });
+
+  const stage = Cine.makeStage('#f6f2e8');
+  const { ctx } = Cine.canvas2d(stage, 1);
+
+  const CODE_LINES = [
+    { t0: 0.00, t1: 0.42, run: null, toks: [[C.commentLine, 'com']] },
+    { t0: 0.46, t1: 0.82, run: 0.88, toks: [['stage', 'var'], ['.', 'p'], ['ignite', 'fn'], ['(', 'p'], ['"COBALT_GRID"', 'str'], [')', 'p'], [';', 'p']] },
+    { t0: 0.94, t1: 1.30, run: 1.36, toks: [['const ', 'kw'], ['orb', 'var'], [' = ', 'p'], ['GoldPrism', 'cls'], ['({ ', 'p'], ['r: ', 'var'], ['84', 'num'], [' });', 'p']] },
+    { t0: 1.40, t1: 1.74, run: 1.80, toks: [['orb', 'var'], ['.', 'p'], ['ricochet', 'fn'], ['(', 'p'], ['codeLines', 'var'], [', ', 'p'], ['3', 'num'], [');', 'p']] },
+    { t0: 2.22, t1: 2.64, run: 2.80, toks: [['camera', 'var'], ['.', 'p'], ['dive', 'fn'], ['(', 'p'], ['orb', 'var'], [', { ', 'p'], ['zoom: ', 'var'], ['18', 'num'], [' });', 'p']] },
+  ];
+
+  const THEMES = {
+    light: {
+      desk: '#f3ede0',
+      grid: 'rgba(29, 78, 216, 0.10)',
+      topStrip: '#1d4ed8',
+      ideBg: '#fffdf8',
+      ideBar: '#efe9dc',
+      ideBorder: '#18181b',
+      viewBg: '#e8effc',
+      viewBar: '#dbeafe',
+      gut: '#78716c',
+      txt: '#18181b',
+      lineHi: 'rgba(29, 78, 216, 0.07)',
+      com: '#15803d', var: '#1d4ed8', fn: '#c2410c', p: '#334155', cls: '#0f766e', str: '#dc2626', num: '#b45309', kw: '#7e22ce',
+    },
+    cobalt: {
+      desk: '#0d224c',
+      grid: 'rgba(56, 189, 248, 0.16)',
+      topStrip: '#f59e0b',
+      ideBg: '#102a5e',
+      ideBar: '#0a1c42',
+      ideBorder: '#38bdf8',
+      viewBg: '#09193a',
+      viewBar: '#0f295c',
+      gut: '#7dd3fc',
+      txt: '#f8fafc',
+      lineHi: 'rgba(56, 189, 248, 0.13)',
+      com: '#a3e635', var: '#7dd3fc', fn: '#fde047', p: '#cbd5e1', cls: '#2dd4bf', str: '#fb7185', num: '#fbbf24', kw: '#e879f9',
+    },
+  };
+
+  const T_FILL = 0.88;
+  const T_SPH = 1.36;
+  const T_BOUNCE = 1.80;
+  const BOUNCES = [2.06, 2.34, 2.60];
+  const T_HOVER = 2.78;
+  const T_DIVE = 2.80;
+  const T_SWAP = 3.24;
+  const T_LAND = 3.88;
+
+  // Split studio layout
+  const IDE = { x: 64, y: 112, w: 1096, h: 868 };
+  const VIEW = { x: 1188, y: 112, w: 668, h: 868 };
+  const X_CODE = IDE.x + 108;
+  const Y_CODE = IDE.y + 132;
+  const LH = 132;
+  const FS = 42;
+  const R_ORB = 82;
+  const HOME = { x: VIEW.x + VIEW.w * 0.5, y: VIEW.y + 440 };
+  const CENTER = { x: 960, y: 520 };
+
+  let SPARKS = [];
+  let LINE_LAYOUT = [];
+
+  function visibleCount(line, t) {
+    const total = line.toks.reduce((s, tk) => s + Array.from(tk[0]).length, 0);
+    if (t <= line.t0) return 0;
+    if (t >= line.t1) return total;
+    const u = (t - line.t0) / (line.t1 - line.t0);
+    const n = Math.floor(total * u);
+    return Math.min(total, (Math.floor(n / 2) + 1) * 2);
+  }
+
+  function cursorPos(t) {
+    let cur = 0;
+    for (let i = 0; i < CODE_LINES.length; i++) {
+      if (t >= CODE_LINES[i].t0) cur = i;
+    }
+    const vis = visibleCount(CODE_LINES[cur], t);
+    const chars = LINE_LAYOUT[cur] || [];
+    const x = vis > 0 && chars[vis - 1] ? chars[vis - 1].x + chars[vis - 1].w : X_CODE;
+    return { x, y: Y_CODE + cur * LH + LH * 0.5, lineIdx: cur };
+  }
+
+  function orbTrajectory(t) {
+    if (t < T_BOUNCE) return { x: HOME.x, y: HOME.y, sx: 1, sy: 1 };
+    const strikeLines = [3, 2, 1];
+    const fracs = [0.76, 0.52, 0.32];
+    const pts = [{ x: HOME.x, y: HOME.y, t: T_BOUNCE }];
+    for (let k = 0; k < BOUNCES.length; k++) {
+      const li = strikeLines[k];
+      const lineChars = LINE_LAYOUT[li] || [];
+      const totalW = lineChars.length ? lineChars[lineChars.length - 1].x + lineChars[lineChars.length - 1].w - X_CODE : 680;
+      const bx = X_CODE + totalW * fracs[k];
+      const by = Y_CODE + li * LH + LH * 0.5 - FS * 0.62 - R_ORB;
+      pts.push({ x: bx, y: by, t: BOUNCES[k], lineIdx: li });
+    }
+    pts.push({ x: CENTER.x, y: CENTER.y, t: T_HOVER });
+
+    for (let k = 0; k < pts.length - 1; k++) {
+      const a = pts[k];
+      const b = pts[k + 1];
+      if (t < b.t) {
+        const u = clamp((t - a.t) / (b.t - a.t));
+        const arcH = k === 0 ? 270 : k === pts.length - 2 ? 165 : 190;
+        const x = lerp(a.x, b.x, u);
+        const y = lerp(a.y, b.y, u) - 4 * arcH * u * (1 - u);
+        const stretch = Math.min(0.22, Math.abs(1 - 2 * u) * 0.24);
+        return { x, y, sx: 1 - stretch * 0.45, sy: 1 + stretch };
+      }
+    }
+    return { x: CENTER.x, y: CENTER.y, sx: 1, sy: 1 };
+  }
+
+  function impactSquash(t) {
+    for (let idx = 0; idx < BOUNCES.length; idx++) {
+      const tb = BOUNCES[idx];
+      const d = t - tb;
+      if (d >= -0.015 && d < 0.085) {
+        const k = 1 - Math.abs(d - 0.018) / 0.085;
+        return { sx: 1 + 0.34 * k, sy: 1 - 0.30 * k, ring: k, idx };
+      }
+    }
+    return null;
+  }
+
+  function lineWaveDy(li, charX, t) {
+    const map = [
+      { tb: BOUNCES[0], li: 3 },
+      { tb: BOUNCES[1], li: 2 },
+      { tb: BOUNCES[2], li: 1 },
+    ];
+    let dy = 0;
+    for (let k = 0; k < map.length; k++) {
+      if (map[k].li !== li || t < map[k].tb) continue;
+      const prev = orbTrajectory(map[k].tb - 1e-4);
+      const tau = t - map[k].tb;
+      dy += 34 * Math.exp(-Math.pow((charX - prev.x) / 160, 2)) * Math.exp(-tau * 6.2) * Math.sin(tau * 32 + 0.6);
+    }
+    return dy;
+  }
+
+  function drawGoldPrismSphere(c, cx, cy, r, t, glow = 0.7, sx = 1, sy = 1, ringAlpha = 1) {
+    c.save();
+    const halo = c.createRadialGradient(cx, cy, r * 0.25, cx, cy, r * 2.5);
+    halo.addColorStop(0, `rgba(253, 224, 71, ${0.52 * glow})`);
+    halo.addColorStop(0.5, `rgba(56, 189, 248, ${0.24 * glow})`);
+    halo.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    c.fillStyle = halo;
+    c.beginPath();
+    c.arc(cx, cy, r * 2.5, 0, Math.PI * 2);
+    c.fill();
+
+    // Back half of tilted cyan-gold orbital ring
+    if (ringAlpha > 0.02) {
+      c.save();
+      c.globalAlpha = ringAlpha;
+      c.translate(cx, cy);
+      c.rotate(-0.34 + Math.sin(t * 2.4) * 0.08);
+      c.strokeStyle = '#38bdf8';
+      c.lineWidth = Math.max(3, r * 0.075);
+      c.beginPath();
+      c.ellipse(0, 0, r * 1.62, r * 0.44, 0, Math.PI, Math.PI * 2);
+      c.stroke();
+      c.restore();
+    }
+
+    c.save();
+    c.translate(cx, cy);
+    c.scale(sx, sy);
+    c.beginPath();
+    c.arc(0, 0, r, 0, Math.PI * 2);
+    c.clip();
+
+    const env = c.createLinearGradient(-r * 0.24, -r, r * 0.26, r);
+    env.addColorStop(0.0, '#ffffff');
+    env.addColorStop(0.22, '#fde047');
+    env.addColorStop(0.46, '#d97706');
+    env.addColorStop(0.53, '#1e1b4b');
+    env.addColorStop(0.66, '#0284c7');
+    env.addColorStop(0.84, '#fbbf24');
+    env.addColorStop(1.0, '#fef9c3');
+    c.fillStyle = env;
+    c.fillRect(-r - 2, -r - 2, (r + 2) * 2, (r + 2) * 2);
+
+    const sp = c.createRadialGradient(-r * 0.34, -r * 0.36, 0, -r * 0.34, -r * 0.36, r * 0.62);
+    sp.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+    sp.addColorStop(0.35, 'rgba(254, 249, 195, 0.55)');
+    sp.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    c.fillStyle = sp;
+    c.fillRect(-r, -r, r * 2, r * 2);
+    c.restore();
+
+    // Crisp ink-metallic rim
+    c.save();
+    c.translate(cx, cy);
+    c.scale(sx, sy);
+    c.strokeStyle = '#18181b';
+    c.lineWidth = Math.max(2.5, r * 0.055);
+    c.beginPath();
+    c.arc(0, 0, r, 0, Math.PI * 2);
+    c.stroke();
+    c.restore();
+
+    // Front half of tilted orbital ring
+    if (ringAlpha > 0.02) {
+      c.save();
+      c.globalAlpha = ringAlpha;
+      c.translate(cx, cy);
+      c.rotate(-0.34 + Math.sin(t * 2.4) * 0.08);
+      c.strokeStyle = '#fde047';
+      c.lineWidth = Math.max(3.5, r * 0.08);
+      c.beginPath();
+      c.ellipse(0, 0, r * 1.62, r * 0.44, 0, 0, Math.PI);
+      c.stroke();
+      c.restore();
+    }
+
+    c.restore();
+  }
+
+  function drawBadgePill(c, text, x, y, bgHex, fgHex, sc = 1) {
+    if (sc <= 0.02) return;
+    c.save();
+    c.translate(x, y);
+    c.scale(sc, sc);
+    c.rotate(-0.06);
+    c.font = `900 28px ${K.FONT_MONO}`;
+    const bw = c.measureText(text).width + 44;
+    c.fillStyle = '#090d16';
+    c.fill(K.roundRectPath(-bw / 2 + 6, -24 + 6, bw, 48, 12));
+    c.fillStyle = bgHex;
+    c.fill(K.roundRectPath(-bw / 2, -24, bw, 48, 12));
+    c.strokeStyle = '#090d16';
+    c.lineWidth = 3.5;
+    c.stroke(K.roundRectPath(-bw / 2, -24, bw, 48, 12));
+    c.fillStyle = fgHex;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(text, 0, 2);
+    c.restore();
+  }
+
+  function drawStudioWorkspace(c, themeName, t) {
+    const th = THEMES[themeName];
+    const isCob = themeName === 'cobalt';
+
+    // Full-bleed saturated architectural backdrop + precision blueprint grid
+    c.fillStyle = th.desk;
+    c.fillRect(0, 0, W, H);
+
+    if (isCob) {
+      const rg = c.createRadialGradient(960, 520, 60, 960, 520, 1080);
+      rg.addColorStop(0, 'rgba(37, 99, 235, 0.42)');
+      rg.addColorStop(0.6, 'rgba(14, 165, 233, 0.14)');
+      rg.addColorStop(1, 'rgba(9, 20, 48, 0)');
+      c.fillStyle = rg;
+      c.fillRect(0, 0, W, H);
+    }
+
+    c.strokeStyle = th.grid;
+    c.lineWidth = 1.4;
+    for (let x = 48; x < W; x += 64) {
+      c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H); c.stroke();
+    }
+    for (let y = 48; y < H; y += 64) {
+      c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke();
+    }
+
+    // Bold top architectural status ribbon
+    c.fillStyle = th.topStrip;
+    c.fillRect(0, 0, W, 68);
+    c.fillStyle = '#090d16';
+    c.fillRect(0, 66, W, 4);
+
+    c.fillStyle = isCob ? '#090d16' : '#ffffff';
+    c.font = `900 24px ${K.FONT_MONO}`;
+    c.textAlign = 'left';
+    c.fillText('CINECODE ENGINE // SPLIT STUDIO', 64, 43);
+    c.textAlign = 'right';
+    c.fillText(isCob ? 'MODE: COBALT BLUEPRINT · GPU ACTIVE' : 'MODE: DRAFTING PAPER · READY', W - 64, 43);
+
+    // 1. Left Elevated IDE Card with crisp hard graphic shadow
+    c.fillStyle = 'rgba(9, 13, 22, 0.45)';
+    c.fill(K.roundRectPath(IDE.x + 12, IDE.y + 12, IDE.w, IDE.h, 24));
+    c.fillStyle = th.ideBg;
+    c.fill(K.roundRectPath(IDE.x, IDE.y, IDE.w, IDE.h, 24));
+
+    c.save();
+    c.clip(K.roundRectPath(IDE.x, IDE.y, IDE.w, IDE.h, 24));
+    c.fillStyle = th.ideBar;
+    c.fillRect(IDE.x, IDE.y, IDE.w, 72);
+
+    // Window dots + file pill
+    ['#ef4444', '#f59e0b', '#22c55e'].forEach((col, i) => {
+      c.fillStyle = col;
+      c.beginPath();
+      c.arc(IDE.x + 40 + i * 28, IDE.y + 36, 9, 0, Math.PI * 2);
+      c.fill();
+    });
+
+    c.fillStyle = isCob ? '#1e40af' : '#ffffff';
+    c.fill(K.roundRectPath(IDE.x + 142, IDE.y + 14, 240, 46, 12));
+    c.fillStyle = isCob ? '#fde047' : '#1d4ed8';
+    c.font = `800 22px ${K.FONT_MONO}`;
+    c.textAlign = 'center';
+    c.fillText(C.fileName, IDE.x + 262, IDE.y + 44);
+
+    // Active line highlight
+    const cur = cursorPos(t);
+    c.fillStyle = th.lineHi;
+    c.fillRect(IDE.x, cur.y - LH * 0.46, IDE.w, LH * 0.92);
+
+    // Gutter numbers
+    c.font = `700 28px ${K.FONT_MONO}`;
+    c.textAlign = 'right';
+    c.fillStyle = th.gut;
+    for (let i = 0; i < 5; i++) {
+      c.fillText(`0${i + 1}`, X_CODE - 32, Y_CODE + i * LH + LH * 0.5 + 11);
+    }
+
+    // Syntax tokens + execution flash + harmonic bounce wave
+    for (let i = 0; i < CODE_LINES.length; i++) {
+      const line = CODE_LINES[i];
+      const vis = visibleCount(line, t);
+      if (vis <= 0) continue;
+
+      if (line.run !== null && t >= line.run && t < line.run + 0.5) {
+        const a = Math.pow(1 - (t - line.run) / 0.5, 2);
+        c.fillStyle = `rgba(250, 204, 21, ${0.26 * a})`;
+        c.fillRect(IDE.x, Y_CODE + i * LH + 8, IDE.w, LH - 16);
+      }
+
+      const chars = LINE_LAYOUT[i];
+      const baseY = Y_CODE + i * LH + LH * 0.5 + 14;
+      c.font = `700 ${FS}px ${K.FONT_MONO}`;
+      c.textAlign = 'left';
+      for (let ci = 0; ci < vis && ci < chars.length; ci++) {
+        const chObj = chars[ci];
+        const dy = t < T_DIVE + 0.15 ? lineWaveDy(i, chObj.x, t) : 0;
+        c.fillStyle = th[chObj.kind] || th.txt;
+        c.fillText(chObj.ch, chObj.x, baseY + dy);
+      }
+    }
+
+    if (t < T_DIVE + 0.05) {
+      const blink = Math.sin(t * Math.PI * 4.2) > -0.25 ? 1 : 0.25;
+      c.fillStyle = `rgba(250, 204, 21, ${blink})`;
+      c.fill(K.roundRectPath(cur.x + 5, cur.y - 24, 6, 48, 3));
+    }
+    c.restore();
+
+    c.strokeStyle = th.ideBorder;
+    c.lineWidth = 4;
+    c.stroke(K.roundRectPath(IDE.x, IDE.y, IDE.w, IDE.h, 24));
+
+    // 2. Right Live Reactive Render Viewport Card
+    c.fillStyle = 'rgba(9, 13, 22, 0.45)';
+    c.fill(K.roundRectPath(VIEW.x + 12, VIEW.y + 12, VIEW.w, VIEW.h, 24));
+    c.fillStyle = th.viewBg;
+    c.fill(K.roundRectPath(VIEW.x, VIEW.y, VIEW.w, VIEW.h, 24));
+
+    c.save();
+    c.clip(K.roundRectPath(VIEW.x, VIEW.y, VIEW.w, VIEW.h, 24));
+    c.fillStyle = th.viewBar;
+    c.fillRect(VIEW.x, VIEW.y, VIEW.w, 72);
+    c.fillStyle = isCob ? '#fde047' : '#1d4ed8';
+    c.font = `800 22px ${K.FONT_MONO}`;
+    c.textAlign = 'center';
+    c.fillText(C.stageBadge, VIEW.x + VIEW.w * 0.5, VIEW.y + 44);
+
+    // Animated concentric CAD astrolabe rings inside live viewport
+    const vx = HOME.x;
+    const vy = HOME.y;
+    for (let ri = 0; ri < 3; ri++) {
+      const rr = 96 + ri * 68;
+      c.save();
+      c.translate(vx, vy);
+      c.rotate((ri % 2 === 0 ? 1 : -1) * t * (0.8 + ri * 0.3));
+      c.strokeStyle = isCob ? `rgba(56, 189, 248, ${0.42 - ri * 0.1})` : `rgba(29, 78, 216, ${0.32 - ri * 0.07})`;
+      c.lineWidth = 2.5;
+      c.setLineDash(ri === 1 ? [16, 12] : []);
+      c.beginPath();
+      c.arc(0, 0, rr, 0, Math.PI * 2);
+      c.stroke();
+      c.restore();
+    }
+
+    // Bottom live waveform equalizer bars inside viewport
+    const barCount = 18;
+    const barW = 22;
+    const barGap = 10;
+    const bx0 = VIEW.x + (VIEW.w - (barCount * barW + (barCount - 1) * barGap)) * 0.5;
+    for (let bi = 0; bi < barCount; bi++) {
+      const amp = 0.25 + 0.75 * Math.abs(Math.sin(t * 6.5 + bi * 0.55));
+      const bh = 24 + amp * 108;
+      c.fillStyle = bi % 3 === 0 ? '#f59e0b' : isCob ? '#38bdf8' : '#2563eb';
+      c.fill(K.roundRectPath(bx0 + bi * (barW + barGap), VIEW.y + VIEW.h - 60 - bh, barW, bh, 6));
+    }
+    c.restore();
+
+    c.strokeStyle = th.ideBorder;
+    c.lineWidth = 4;
+    c.stroke(K.roundRectPath(VIEW.x, VIEW.y, VIEW.w, VIEW.h, 24));
+  }
+
+  function renderHeroStage(c, t) {
+    // Vibrant Architectural Cream, Cobalt & Gold Poster Stage (100% distinct from dark void!)
+    c.fillStyle = '#f7f3e8';
+    c.fillRect(0, 0, W, H);
+
+    // Crisp blueprint grid on warm cotton paper
+    c.strokeStyle = 'rgba(29, 78, 216, 0.11)';
+    c.lineWidth = 1.5;
+    for (let x = 60; x < W; x += 60) {
+      c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H); c.stroke();
+    }
+    for (let y = 60; y < H; y += 60) {
+      c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke();
+    }
+
+    // Constructivist Cobalt & Gold geometric corner blocks
+    c.fillStyle = '#1d4ed8';
+    c.beginPath();
+    c.moveTo(0, 0); c.lineTo(380, 0); c.lineTo(220, 180); c.lineTo(0, 180); c.closePath();
+    c.fill();
+
+    c.fillStyle = '#f59e0b';
+    c.beginPath();
+    c.moveTo(W, H); c.lineTo(W - 420, H); c.lineTo(W - 250, H - 190); c.lineTo(W, H - 190); c.closePath();
+    c.fill();
+
+    // Thick architectural double poster frame
+    c.strokeStyle = '#111827';
+    c.lineWidth = 8;
+    c.stroke(K.roundRectPath(36, 36, W - 72, H - 72, 24));
+    c.strokeStyle = '#1d4ed8';
+    c.lineWidth = 3;
+    c.stroke(K.roundRectPath(52, 52, W - 104, H - 104, 18));
+
+    // Rotating CAD astrolabe halo behind hero orb at (960, 290)
+    c.save();
+    c.translate(960, 290);
+    c.rotate(t * 0.45);
+    c.strokeStyle = 'rgba(29, 78, 216, 0.28)';
+    c.lineWidth = 3;
+    c.setLineDash([18, 12]);
+    c.beginPath(); c.arc(0, 0, 148, 0, Math.PI * 2); c.stroke();
+    c.setLineDash([]);
+    c.fillStyle = '#dbeafe';
+    c.beginPath(); c.arc(0, 0, 114, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#111827';
+    c.lineWidth = 4;
+    c.stroke();
+    c.restore();
+
+    const kP = win(t, 3.42, 0.38, E.outQuart);
+    const tP = spring(t - 3.36, { k: 240, c: 17 });
+    const sP = win(t, 3.58, 0.42, E.outCubic);
+
+    if (kP > 0.01) {
+      c.save();
+      c.globalAlpha = kP;
+      drawBadgePill(c, C.kicker, 960, lerp(474, 456, kP), '#fde047', '#111827', 1);
+      c.restore();
+    }
+
+    if (tP > 0.01) {
+      c.save();
+      c.translate(960, 594);
+      const sc = lerp(0.84, 1.0, clamp(tP, 0, 1.15));
+      c.scale(sc, sc);
+      const titleSz = K.fitTextSize(c, C.title, 1520, 142, 900, K.FONT_SANS, 64);
+      c.font = `900 ${titleSz}px ${K.FONT_SANS}`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      // Crisp hard cobalt + ink graphic shadow
+      c.fillStyle = '#1d4ed8';
+      c.fillText(C.title, 10, 10);
+      c.lineWidth = 10;
+      c.strokeStyle = '#111827';
+      c.strokeText(C.title, 0, 0);
+      c.fillStyle = '#ffffff';
+      c.fillText(C.title, 0, 0);
+      c.restore();
+    }
+
+    if (sP > 0.01) {
+      c.save();
+      c.globalAlpha = sP;
+      const pillY = lerp(742, 720, sP);
+      c.font = `800 34px ${K.FONT_SANS}`;
+      const subW = c.measureText(C.sub).width + 96;
+      c.fillStyle = '#111827';
+      c.fill(K.roundRectPath(960 - subW / 2 + 7, pillY - 34 + 7, subW, 66, 16));
+      c.fillStyle = '#1d4ed8';
+      c.fill(K.roundRectPath(960 - subW / 2, pillY - 34, subW, 66, 16));
+      c.strokeStyle = '#111827';
+      c.lineWidth = 4;
+      c.stroke(K.roundRectPath(960 - subW / 2, pillY - 34, subW, 66, 16));
+      c.fillStyle = '#ffffff';
+      K.drawTrackingText(c, C.sub, 960, pillY + 9, 2.0, 'center');
+      c.restore();
+    }
+
+    // 3D Gold Prism Orb drops smoothly onto astrolabe crown
+    const dropK = clamp((t - 3.40) / (T_LAND - 3.40), 0, 1);
+    let oy = 290;
+    let osx = 1;
+    let osy = 1;
+    if (dropK < 1) {
+      oy = lerp(-120, 290, E.inCubic(dropK));
+      osy = 1 + 0.20 * dropK;
+      osx = 1 - 0.12 * dropK;
+    } else {
+      const bTau = t - T_LAND;
+      const bounce = bTau < 0.48 ? Math.abs(Math.sin(bTau * 13)) * Math.exp(-bTau * 8) * 30 : 0;
+      oy = 290 - bounce;
+      const sq = bTau < 0.14 ? Math.sin((bTau / 0.14) * Math.PI) * 0.24 : 0;
+      osx = 1 + sq;
+      osy = 1 - sq * 0.85;
+    }
+
+    if (t >= T_LAND && t < T_LAND + 0.55) {
+      const rk = inv(T_LAND, T_LAND + 0.55, t);
+      c.strokeStyle = `rgba(29, 78, 216, ${0.75 * (1 - rk)})`;
+      c.lineWidth = 4 * (1 - rk) + 1;
+      c.beginPath();
+      c.arc(960, 290, 74 + rk * 190, 0, Math.PI * 2);
+      c.stroke();
+    }
+
+    drawGoldPrismSphere(c, 960, oy, 68, t, 0.75, osx, osy, 1);
+
+    const toastA = win(t, T_LAND + 0.05, 0.35, E.outCubic);
+    if (toastA > 0.01) {
+      drawBadgePill(c, C.statusDone, 250, H - 96, '#22c55e', '#090d16', toastA);
+    }
+  }
+
+  Cine.scene({
+    title: '16 · 代码自绘跃迁',
+    duration: 6,
+    fps: 30,
+    fonts: [`700 42px ${K.FONT_MONO}`, `900 142px ${K.FONT_SANS}`],
+    cues: [
+      { t: 0.12, sfx: 'ui_tick', gain: 0.36, pan: -0.25 },
+      { t: 0.54, sfx: 'ui_tick', gain: 0.40, pan: -0.15 },
+      { t: 0.88, sfx: 'code_theme_flip', gain: 0.88, pan: 0 },
+      { t: 1.36, sfx: 'orb_spawn', gain: 0.84, pan: 0.42 },
+      { t: 2.06, sfx: 'code_bounce_1', gain: 0.82, pan: 0.12 },
+      { t: 2.34, sfx: 'code_bounce_2', gain: 0.85, pan: -0.08 },
+      { t: 2.60, sfx: 'code_bounce_3', gain: 0.88, pan: -0.26 },
+      { t: 2.80, sfx: 'portal_dive', gain: 0.94, pan: 0 },
+      { t: 3.88, sfx: 'orb_land', gain: 0.90, pan: 0 },
+    ],
+    setup() {
+      const mCanvas = document.createElement('canvas');
+      const mc = mCanvas.getContext('2d');
+      mc.font = `700 ${FS}px ${K.FONT_MONO}`;
+      LINE_LAYOUT = CODE_LINES.map((line) => {
+        const items = [];
+        let cx = X_CODE;
+        for (const [text, kind] of line.toks) {
+          for (const ch of Array.from(text)) {
+            const w = mc.measureText(ch).width;
+            items.push({ ch, x: cx, w, kind });
+            cx += w;
+          }
+        }
+        return items;
+      });
+
+      const rng = Cine.rng(1608);
+      SPARKS = Array.from({ length: 30 }, () => ({
+        ang: rng() * Math.PI * 2,
+        speed: 0.5 + rng() * 0.95,
+        size: 2.5 + rng() * 3.5,
+      }));
+    },
+    render(t) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      if (t >= T_SWAP) {
+        const zoomOut = E.outExpo(inv(T_SWAP, 3.66, t));
+        const sc = lerp(3.2, 1.0, zoomOut);
+        ctx.save();
+        ctx.translate(CENTER.x, CENTER.y);
+        ctx.scale(sc, sc);
+        ctx.translate(-CENTER.x, -CENTER.y);
+        renderHeroStage(ctx, t);
+        ctx.restore();
+
+        const flash = Math.max(0, 1 - inv(T_SWAP, T_SWAP + 0.26, t));
+        if (flash > 0.01) {
+          ctx.fillStyle = `rgba(253, 224, 71, ${0.46 * flash})`;
+          ctx.fillRect(0, 0, W, H);
+        }
+        if (!Cine.NOLABEL && C.brand) {
+          ctx.save();
+          ctx.globalAlpha = 0.55;
+          ctx.fillStyle = '#111827';
+          ctx.font = `700 13px ${K.FONT_MONO}`;
+          K.drawTrackingText(ctx, C.brand, W - 56, H - 56, 1.5, 'right');
+          ctx.restore();
+        }
+        return;
+      }
+
+      const diveU = t >= T_DIVE ? E.inQuart(inv(T_DIVE, T_SWAP, t)) : 0;
+      const camZoom = Math.exp(diveU * Math.log(19.0));
+      const pivot = t >= T_DIVE ? orbTrajectory(t) : CENTER;
+
+      ctx.save();
+      if (diveU > 0.001) {
+        ctx.translate(W / 2, H / 2);
+        ctx.scale(camZoom, camZoom);
+        ctx.translate(-pivot.x, -pivot.y);
+      }
+
+      if (t < T_FILL) {
+        drawStudioWorkspace(ctx, 'light', t);
+      } else if (t < T_FILL + 0.44) {
+        drawStudioWorkspace(ctx, 'light', t);
+        const rad = E.outCubic(inv(T_FILL, T_FILL + 0.44, t)) * 2350;
+        const cx = 620;
+        const cy = Y_CODE + LH * 1.5;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.max(1, rad), 0, Math.PI * 2);
+        ctx.clip();
+        drawStudioWorkspace(ctx, 'cobalt', t);
+        ctx.restore();
+
+        const ringA = 1 - inv(T_FILL, T_FILL + 0.44, t);
+        ctx.strokeStyle = `rgba(253, 224, 71, ${0.95 * ringA})`;
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        drawStudioWorkspace(ctx, 'cobalt', t);
+      }
+
+      // Cross-window 3D Gold Prism Sphere + Hit Callout Pills
+      if (t >= T_SPH) {
+        const sp = spring(t - T_SPH, { k: 340, c: 15 });
+        const pos = orbTrajectory(t);
+        const sq = impactSquash(t);
+        const rNow = R_ORB * clamp(sp, 0.01, 1.2);
+        const sx = sq ? sq.sx : pos.sx;
+        const sy = sq ? sq.sy : pos.sy;
+
+        if (t < T_SPH + 0.55) {
+          const sk = inv(T_SPH, T_SPH + 0.55, t);
+          ctx.strokeStyle = `rgba(253, 224, 71, ${0.88 * (1 - sk)})`;
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(HOME.x, HOME.y, R_ORB + sk * 155, 0, Math.PI * 2);
+          ctx.stroke();
+
+          for (const spk of SPARKS) {
+            const dist = R_ORB * 0.9 + sk * 180 * spk.speed;
+            ctx.fillStyle = `rgba(253, 224, 71, ${1 - sk})`;
+            ctx.beginPath();
+            ctx.arc(HOME.x + Math.cos(spk.ang) * dist, HOME.y + Math.sin(spk.ang) * dist, spk.size * (1 - sk * 0.5), 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // Pop-art crisp HIT badges above each code ricochet
+        const hitLabels = [C.hit1, C.hit2, C.hit3];
+        for (let hi = 0; hi < BOUNCES.length; hi++) {
+          const dt = t - BOUNCES[hi];
+          if (dt >= 0 && dt < 0.42) {
+            const hPos = orbTrajectory(BOUNCES[hi] - 1e-4);
+            const hSc = spring(dt, { k: 360, c: 15 }) * (1 - inv(0.26, 0.42, dt));
+            drawBadgePill(ctx, hitLabels[hi], hPos.x, hPos.y - 96 - dt * 45, '#fde047', '#090d16', hSc);
+          }
+        }
+
+        if (sq) {
+          ctx.strokeStyle = `rgba(56, 189, 248, ${0.9 * sq.ring})`;
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y + R_ORB * 0.72, (1 - sq.ring) * 125 + 22, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        drawGoldPrismSphere(ctx, pos.x, pos.y, rNow, t, 0.72 + diveU * 0.5, sx, sy, 1 - diveU);
+      }
+
+      ctx.restore();
+      K.drawCornerSignature(ctx, C.brand, t, 0.34);
+    },
+  });
+})();
+</script>
+</body>
+</html>

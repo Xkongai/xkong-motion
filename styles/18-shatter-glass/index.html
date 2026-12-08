@@ -1,0 +1,650 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>18 · 内侧敲屏破壁 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, inv, win, E, spring } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    sealBadge: 'SEALED BARRIER // 视觉破壁中',
+    hit1: 'IMPACT 01',
+    hit2: 'IMPACT 02',
+    hit3: 'CRITICAL!',
+    line1: '打破同质化叙事',
+    line2: '三秒破壁而出',
+    kicker: 'VISUAL BREAKTHROUGH · 破界视效',
+    title: '破界视效工坊',
+    sub: '高反差破屏冲击 · 留住黄金前三秒',
+    brand: '',
+  });
+
+  const stage = Cine.makeStage('#111c3a');
+  const { ctx } = Cine.canvas2d(stage, 1);
+
+  const KNOCKS = [0.22, 0.66, 1.56];
+  const REACH = [210, 620, 1480];
+  const T_SHATTER = 2.44;
+  const T_LAND = 3.86;
+  const IMPACT = { x: 960, y: 396 };
+  const FOCAL = 1350;
+
+  let CRACK = null;
+  let FROZEN_GLASS = null;
+  let SUNBURST_BG = null;
+  let LINE1_CHARS = [];
+  let LINE2_CHARS = [];
+
+  function makeSunburstPoster() {
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const g = c.getContext('2d');
+
+    // Radiant golden-crimson sunburst world waiting behind the smoked glass!
+    const bg = g.createRadialGradient(960, 340, 40, 960, 480, 1180);
+    bg.addColorStop(0.0, '#fffdf0');
+    bg.addColorStop(0.38, '#ffd600');
+    bg.addColorStop(0.78, '#fb923c');
+    bg.addColorStop(1.0, '#e11d48');
+    g.fillStyle = bg;
+    g.fillRect(0, 0, W, H);
+
+    // 24 crisp geometric sunburst rays
+    g.save();
+    g.translate(960, 315);
+    for (let i = 0; i < 24; i++) {
+      if (i % 2 === 1) continue;
+      const a0 = (i / 24) * Math.PI * 2;
+      const a1 = ((i + 1) / 24) * Math.PI * 2;
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.lineTo(Math.cos(a0) * 1650, Math.sin(a0) * 1650);
+      g.lineTo(Math.cos(a1) * 1650, Math.sin(a1) * 1650);
+      g.closePath();
+      g.fillStyle = 'rgba(255, 255, 255, 0.24)';
+      g.fill();
+    }
+    g.restore();
+
+    // Subtle halftone dots around edges
+    g.fillStyle = 'rgba(225, 29, 72, 0.18)';
+    for (let y = 32; y < H; y += 28) {
+      for (let x = 32; x < W; x += 28) {
+        const d = Math.hypot(x - 960, y - 460) / 1050;
+        if (d > 0.42) {
+          g.beginPath();
+          g.arc(x, y, clamp((d - 0.42) * 10, 1, 6.5), 0, Math.PI * 2);
+          g.fill();
+        }
+      }
+    }
+
+    // Crisp poster frame
+    g.strokeStyle = '#111216';
+    g.lineWidth = 10;
+    g.stroke(K.roundRectPath(34, 34, W - 68, H - 68, 22));
+    return c;
+  }
+
+  function drawSphere(c, cx, cy, r, glow = 0.75) {
+    c.save();
+    const h = c.createRadialGradient(cx, cy, r * 0.25, cx, cy, r * 2.4);
+    h.addColorStop(0, `rgba(254, 240, 138, ${0.55 * glow})`);
+    h.addColorStop(0.5, `rgba(56, 189, 248, ${0.24 * glow})`);
+    h.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    c.fillStyle = h;
+    c.beginPath();
+    c.arc(cx, cy, r * 2.4, 0, Math.PI * 2);
+    c.fill();
+
+    c.beginPath();
+    c.arc(cx, cy, r, 0, Math.PI * 2);
+    c.clip();
+
+    const env = c.createLinearGradient(cx - r * 0.2, cy - r, cx + r * 0.25, cy + r);
+    env.addColorStop(0.0, '#ffffff');
+    env.addColorStop(0.22, '#fde047');
+    env.addColorStop(0.45, '#d97706');
+    env.addColorStop(0.52, '#111827');
+    env.addColorStop(0.65, '#ef233c');
+    env.addColorStop(0.84, '#fbbf24');
+    env.addColorStop(1.0, '#fffbeb');
+    c.fillStyle = env;
+    c.fillRect(cx - r - 2, cy - r - 2, (r + 2) * 2, (r + 2) * 2);
+
+    const sp = c.createRadialGradient(cx - r * 0.34, cy - r * 0.38, 0, cx - r * 0.34, cy - r * 0.38, r * 0.65);
+    sp.addColorStop(0, 'rgba(255,255,255,0.98)');
+    sp.addColorStop(0.36, 'rgba(254,249,195,0.55)');
+    sp.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = sp;
+    c.fillRect(cx - r, cy - r, r * 2, r * 2);
+    c.restore();
+
+    c.save();
+    c.strokeStyle = '#111216';
+    c.lineWidth = Math.max(3, r * 0.055);
+    c.beginPath();
+    c.arc(cx, cy, r, 0, Math.PI * 2);
+    c.stroke();
+    c.restore();
+  }
+
+  function crackReachAt(t) {
+    let r = 48;
+    let prev = 48;
+    for (let i = 0; i < KNOCKS.length; i++) {
+      if (t >= KNOCKS[i]) {
+        const u = E.outQuad(clamp((t - KNOCKS[i]) / 0.16));
+        r = prev + (REACH[i] - prev) * u;
+        prev = REACH[i];
+      }
+    }
+    return r;
+  }
+
+  function buildFractures() {
+    const rng = Cine.rng(1831);
+    const nRays = 16;
+    const rings = [64, 134, 232, 365, 530, 770, 1360];
+    const base = rng() * Math.PI * 2;
+    const angles = Array.from({ length: nRays }, (_, i) => (base + (i * Math.PI * 2) / nRays + (rng() - 0.5) * 0.32) % (Math.PI * 2)).sort((a, b) => a - b);
+
+    const rays = angles.map((a) => {
+      const pts = [{ x: IMPACT.x, y: IMPACT.y, r: 0 }];
+      let ang = a;
+      let r = 0;
+      let x = IMPACT.x;
+      let y = IMPACT.y;
+      while (r < 1440) {
+        const step = 30 + rng() * 52;
+        ang = a + clamp((ang - a) + (rng() - 0.5) * 0.22, -0.22, 0.22);
+        x += Math.cos(ang) * step;
+        y += Math.sin(ang) * step;
+        r = Math.hypot(x - IMPACT.x, y - IMPACT.y);
+        pts.push({ x, y, r });
+      }
+      return { pts, visMax: rng() < 0.68 ? 1440 : (0.38 + rng() * 0.58) * 1440 };
+    });
+
+    const atRay = (i, rad) => {
+      const pts = rays[i].pts;
+      let k = pts.findIndex((p) => p.r >= rad);
+      if (k <= 0) k = pts.length - 1;
+      const a = pts[Math.max(0, k - 1)];
+      const b = pts[k];
+      const u = (rad - a.r) / Math.max(1e-6, b.r - a.r);
+      return { x: lerp(a.x, b.x, u), y: lerp(a.y, b.y, u) };
+    };
+
+    const raySlice = (i, r0, r1) => {
+      const lo = Math.min(r0, r1);
+      const hi = Math.max(r0, r1);
+      const inner = rays[i].pts.filter((p) => p.r > lo && p.r < hi).map((p) => ({ x: p.x, y: p.y }));
+      const seq = [atRay(i, lo), ...inner, atRay(i, hi)];
+      return r0 < r1 ? seq : seq.reverse();
+    };
+
+    const webs = [];
+    for (let j = 0; j < rings.length - 1; j++) {
+      const R = rings[j];
+      for (let i = 0; i < nRays; i++) {
+        const prob = j < 2 ? 0.90 : j < 4 ? 0.56 : 0.28;
+        if (rng() > prob) continue;
+        const a = atRay(i, R);
+        const b = atRay((i + 1) % nRays, R);
+        let mx = (a.x + b.x) * 0.5;
+        let my = (a.y + b.y) * 0.5;
+        const dx = IMPACT.x - mx;
+        const dy = IMPACT.y - my;
+        const L = Math.hypot(dx, dy) + 1e-6;
+        const bow = (rng() - 0.3) * 0.26 * R;
+        mx += (dx / L) * bow + (rng() - 0.5) * 10;
+        my += (dy / L) * bow + (rng() - 0.5) * 10;
+        webs.push({ ringIdx: j, r: R, pts: [a, { x: mx, y: my }, b] });
+      }
+    }
+
+    const splinters = Array.from({ length: 44 }, () => {
+      const a = rng() * Math.PI * 2;
+      const r0 = 16 + rng() * 250;
+      const len = 18 + rng() * 52;
+      const a2 = a + (rng() - 0.5) * 1.4;
+      const x0 = IMPACT.x + Math.cos(a) * r0;
+      const y0 = IMPACT.y + Math.sin(a) * r0;
+      return { r0, x0, y0, x1: x0 + Math.cos(a2) * len, y1: y0 + Math.sin(a2) * len };
+    });
+
+    const cells = [];
+    const addCell = (poly, j) => {
+      const cx = poly.reduce((s, p) => s + p.x, 0) / poly.length;
+      const cy = poly.reduce((s, p) => s + p.y, 0) / poly.length;
+      if (cx < -320 || cx > W + 320 || cy < -320 || cy > H + 320) return;
+      const dx = cx - IMPACT.x;
+      const dy = cy - IMPACT.y;
+      const dist = Math.hypot(dx, dy) + 1e-6;
+      const inner = j <= 3;
+      cells.push({
+        j, poly, cx, cy,
+        vx: (dx / dist) * (inner ? 280 + rng() * 540 : 190 + rng() * 440),
+        vy: (dy / dist) * (inner ? 280 + rng() * 540 : 190 + rng() * 440) - rng() * 220,
+        vz: inner ? 1380 + rng() * 1450 : 260 + rng() * 720,
+        tiltSpeed: (rng() < 0.5 ? -1 : 1) * (3.2 + rng() * 5.2),
+        rotSpeed: (rng() - 0.5) * 7.5,
+        tiltTiltAxis: rng() * Math.PI * 2,
+        grav: inner ? 950 : 2850,
+        delay: (dist / 1600) * 0.10,
+      });
+    };
+
+    for (let j = 0; j < rings.length - 1; j++) {
+      const r0 = rings[j];
+      const r1 = rings[j + 1];
+      for (let i = 0; i < nRays; i++) {
+        const k = (i + 1) % nRays;
+        addCell([...raySlice(i, r0, r1), ...raySlice(k, r1, r0)], j);
+      }
+    }
+    addCell(Array.from({ length: nRays }, (_, i) => atRay(i, rings[0])), -1);
+    return { rays, webs, splinters, cells };
+  }
+
+  function renderPreShatter(c, t, forFreeze = false) {
+    const R = crackReachAt(t);
+    const leak = t >= KNOCKS[1] ? E.inQuad(inv(KNOCKS[1], T_SHATTER, t)) : 0.15;
+
+    // 1. Smoked Indigo-Cobalt Tempered Glass Barrier with warm magma glow pushing from behind!
+    const bg = c.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0.0, '#0f1b3d');
+    bg.addColorStop(0.5, '#172554');
+    bg.addColorStop(1.0, '#1e1b4b');
+    c.fillStyle = bg;
+    c.fillRect(0, 0, W, H);
+
+    // Blazing crimson-gold aurora glowing behind the frosted barrier even at Frame 0!
+    const aura1 = c.createRadialGradient(IMPACT.x, IMPACT.y, 20, IMPACT.x, IMPACT.y, 920);
+    aura1.addColorStop(0.0, `rgba(253, 224, 71, ${0.42 + 0.48 * leak})`);
+    aura1.addColorStop(0.38, `rgba(239, 35, 60, ${0.32 + 0.32 * leak})`);
+    aura1.addColorStop(0.72, `rgba(56, 189, 248, ${0.18 + 0.15 * leak})`);
+    aura1.addColorStop(1.0, 'rgba(15, 27, 61, 0)');
+    c.fillStyle = aura1;
+    c.fillRect(0, 0, W, H);
+
+    // Diagonal frosted architectural glass reflection bands
+    c.fillStyle = 'rgba(255, 255, 255, 0.06)';
+    for (let k = -200; k < W + 400; k += 280) {
+      c.beginPath();
+      c.moveTo(k, 0);
+      c.lineTo(k + 95, 0);
+      c.lineTo(k - 320 + 95, H);
+      c.lineTo(k - 320, H);
+      c.closePath();
+      c.fill();
+    }
+
+    // Outer hazard/warning frame on the barrier glass
+    c.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+    c.lineWidth = 3;
+    c.stroke(K.roundRectPath(40, 40, W - 80, H - 80, 20));
+
+    c.fillStyle = '#fde047';
+    c.fill(K.roundRectPath(68, 62, 420, 46, 10));
+    c.fillStyle = '#111216';
+    c.font = `900 20px ${K.FONT_MONO}`;
+    c.textAlign = 'center';
+    c.fillText(C.sealBadge, 278, 92);
+
+    // 2. Heavy Chrome-Gold Sphere slamming from inside
+    if (!forFreeze) {
+      let sc = 1.0;
+      for (const tk of KNOCKS) {
+        const d = t - tk;
+        if (d >= -0.12 && d < 0) sc = Math.max(sc, 1 + 0.55 * E.inQuad((d + 0.12) / 0.12));
+        else if (d >= 0 && d < 0.24) sc = Math.max(sc, 1 + 0.55 * (1 - E.outQuad(d / 0.24)));
+      }
+      const jit = t > KNOCKS[2] && t < T_SHATTER ? 5.5 * Math.sin(t * 98) : 0;
+      drawSphere(c, IMPACT.x + jit, IMPACT.y, 122 * sc, 0.65 + 0.75 * leak);
+
+      // Impact shockwave ring + pop callout badge on each knock!
+      const tags = [C.hit1, C.hit2, C.hit3];
+      const tagCols = ['#38bdf8', '#fde047', '#ef233c'];
+      for (let ki = 0; ki < KNOCKS.length; ki++) {
+        const dt = t - KNOCKS[ki];
+        if (dt >= 0 && dt < 0.44) {
+          const rk = dt / 0.44;
+          c.strokeStyle = tagCols[ki];
+          c.globalAlpha = 1 - rk;
+          c.lineWidth = 6 * (1 - rk) + 1;
+          c.beginPath();
+          c.arc(IMPACT.x, IMPACT.y, 110 + rk * 360, 0, Math.PI * 2);
+          c.stroke();
+          c.globalAlpha = 1;
+
+          const bsc = spring(dt, { k: 360, c: 15 }) * (1 - inv(0.28, 0.44, dt));
+          if (bsc > 0.03) {
+            c.save();
+            c.translate(ki === 1 ? IMPACT.x - 280 : IMPACT.x + 290, IMPACT.y - 120);
+            c.scale(bsc, bsc);
+            c.rotate(ki === 1 ? -0.1 : 0.08);
+            c.fillStyle = '#111216';
+            c.fill(K.roundRectPath(-115 + 6, -28 + 6, 230, 56, 12));
+            c.fillStyle = tagCols[ki];
+            c.fill(K.roundRectPath(-115, -28, 230, 56, 12));
+            c.strokeStyle = '#111216';
+            c.lineWidth = 4;
+            c.stroke(K.roundRectPath(-115, -28, 230, 56, 12));
+            c.fillStyle = ki === 2 ? '#ffffff' : '#111216';
+            c.font = `900 28px ${K.FONT_MONO}`;
+            c.textAlign = 'center';
+            c.textBaseline = 'middle';
+            c.fillText(tags[ki], 0, 2);
+            c.restore();
+          }
+        }
+      }
+    }
+
+    // 3. High-contrast thick-outlined kinetic typography
+    const drawWord = (text, cx, cy, size, fillHex, visChars) => {
+      if (visChars <= 0) return;
+      const s = Array.from(text).slice(0, visChars).join('');
+      c.save();
+      c.font = `900 ${size}px ${K.FONT_SANS}`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.lineJoin = 'round';
+      c.fillStyle = '#090d16';
+      c.fillText(s, cx + 10, cy + 10);
+      c.lineWidth = 12;
+      c.strokeStyle = '#090d16';
+      c.strokeText(s, cx, cy);
+      c.fillStyle = fillHex;
+      c.fillText(s, cx, cy);
+      c.restore();
+    };
+
+    const n1 = Math.floor(inv(0.72, 1.32, t) * (LINE1_CHARS.length + 0.2));
+    const n2 = Math.floor(inv(1.62, 2.22, t) * (LINE2_CHARS.length + 0.2));
+    drawWord(C.line1, 960, 696, 112, '#ffffff', n1);
+    drawWord(C.line2, 960, 842, 138, '#fde047', n2);
+
+    // 4. Blazing Molten-Gold & Cyan Spiderweb Cracks
+    c.save();
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+
+    const drawFracturePaths = (strokeStyle, lw, offset = 0, shadowBlur = 0, shadowCol = 'transparent') => {
+      c.strokeStyle = strokeStyle;
+      c.lineWidth = lw;
+      c.shadowBlur = shadowBlur;
+      c.shadowColor = shadowCol;
+      c.beginPath();
+      for (const ray of CRACK.rays) {
+        const cap = Math.min(R, ray.visMax);
+        const pts = ray.pts.filter((p) => p.r <= cap);
+        if (pts.length < 2) continue;
+        c.moveTo(pts[0].x + offset, pts[0].y + offset);
+        for (let i = 1; i < pts.length; i++) c.lineTo(pts[i].x + offset, pts[i].y + offset);
+      }
+      for (const w of CRACK.webs) {
+        if (w.r * 1.02 <= R) {
+          c.moveTo(w.pts[0].x + offset, w.pts[0].y + offset);
+          c.lineTo(w.pts[1].x + offset, w.pts[1].y + offset);
+          c.lineTo(w.pts[2].x + offset, w.pts[2].y + offset);
+        }
+      }
+      for (const sp of CRACK.splinters) {
+        if (sp.r0 < R * 0.65) {
+          c.moveTo(sp.x0 + offset, sp.y0 + offset);
+          c.lineTo(sp.x1 + offset, sp.y1 + offset);
+        }
+      }
+      c.stroke();
+    };
+
+    drawFracturePaths('rgba(9, 13, 22, 0.78)', 6.5, 3, 0);
+    drawFracturePaths(`rgba(251, 191, 36, ${0.55 + 0.45 * leak})`, 7.0, 0, 24, '#fbbf24');
+    drawFracturePaths('#ffffff', 2.8, 0, 0);
+    c.restore();
+  }
+
+  function renderHeroStage(c, t) {
+    // Full-Bleed Radiant Gold & Vermilion Sunburst Poster unveiled behind the shattered glass!
+    c.drawImage(SUNBURST_BG, 0, 0);
+
+    // Crimson comic-clean starburst behind liberated orb at (960, 296)
+    c.save();
+    c.translate(960, 296);
+    c.rotate(t * 0.35);
+    c.fillStyle = '#ef233c';
+    c.beginPath();
+    for (let i = 0; i < 28; i++) {
+      const a = (i * Math.PI) / 14;
+      const rad = i % 2 === 0 ? 132 : 94;
+      if (i === 0) c.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+      else c.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+    }
+    c.closePath();
+    c.fill();
+    c.strokeStyle = '#111216';
+    c.lineWidth = 6;
+    c.stroke();
+    c.restore();
+
+    const kP = win(t, 3.28, 0.38, E.outQuart);
+    const tP = spring(t - 3.24, { k: 240, c: 17 });
+    const sP = win(t, 3.52, 0.42, E.outCubic);
+
+    if (kP > 0.01) {
+      c.save();
+      c.globalAlpha = kP;
+      c.fillStyle = '#111216';
+      c.fill(K.roundRectPath(960 - 260 + 5, 444 + 5, 520, 48, 12));
+      c.fillStyle = '#ffffff';
+      c.fill(K.roundRectPath(960 - 260, 444, 520, 48, 12));
+      c.strokeStyle = '#111216';
+      c.lineWidth = 3.5;
+      c.stroke(K.roundRectPath(960 - 260, 444, 520, 48, 12));
+      c.fillStyle = '#111216';
+      c.font = `900 22px ${K.FONT_MONO}`;
+      c.textAlign = 'center';
+      c.fillText(C.kicker, 960, 476);
+      c.restore();
+    }
+
+    if (tP > 0.01) {
+      c.save();
+      c.translate(960, 596);
+      const sc = lerp(0.84, 1.0, clamp(tP, 0, 1.15));
+      c.scale(sc, sc);
+      const titleSz = K.fitTextSize(c, C.title, 1520, 148, 900, K.FONT_SANS, 64);
+      c.font = `900 ${titleSz}px ${K.FONT_SANS}`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.lineJoin = 'round';
+      c.fillStyle = '#111216';
+      c.fillText(C.title, 12, 12);
+      c.lineWidth = 14;
+      c.strokeStyle = '#111216';
+      c.strokeText(C.title, 0, 0);
+      c.fillStyle = '#ffffff';
+      c.fillText(C.title, 0, 0);
+      c.restore();
+    }
+
+    if (sP > 0.01) {
+      c.save();
+      c.globalAlpha = sP;
+      const py = lerp(748, 724, sP);
+      c.font = `900 36px ${K.FONT_SANS}`;
+      const sw = c.measureText(C.sub).width + 96;
+      c.fillStyle = '#111216';
+      c.fill(K.roundRectPath(960 - sw / 2 + 8, py - 36 + 8, sw, 70, 16));
+      c.fillStyle = '#ef233c';
+      c.fill(K.roundRectPath(960 - sw / 2, py - 36, sw, 70, 16));
+      c.strokeStyle = '#111216';
+      c.lineWidth = 4.5;
+      c.stroke(K.roundRectPath(960 - sw / 2, py - 36, sw, 70, 16));
+      c.fillStyle = '#ffffff';
+      K.drawTrackingText(c, C.sub, 960, py + 9, 2.0, 'center');
+      c.restore();
+    }
+  }
+
+  Cine.scene({
+    title: '18 · 内侧敲屏破壁',
+    duration: 6,
+    fps: 30,
+    fonts: [`900 148px ${K.FONT_SANS}`, `900 28px ${K.FONT_MONO}`],
+    cues: [
+      { t: 0.22, sfx: 'glass_knock', gain: 0.86, pan: 0 },
+      { t: 0.66, sfx: 'glass_knock', gain: 0.90, pan: 0 },
+      { t: 1.56, sfx: 'glass_crack_heavy', gain: 0.96, pan: 0 },
+      { t: 1.70, sfx: 'riser_short', gain: 0.58, pan: 0 },
+      { t: 2.44, sfx: 'glass_shatter', gain: 1.00, pan: 0 },
+      { t: 3.86, sfx: 'orb_land', gain: 0.88, pan: 0 },
+    ],
+    setup() {
+      LINE1_CHARS = Array.from(C.line1);
+      LINE2_CHARS = Array.from(C.line2);
+      SUNBURST_BG = makeSunburstPoster();
+      CRACK = buildFractures();
+
+      FROZEN_GLASS = document.createElement('canvas');
+      FROZEN_GLASS.width = W;
+      FROZEN_GLASS.height = H;
+      const fc = FROZEN_GLASS.getContext('2d');
+      renderPreShatter(fc, T_SHATTER - 0.002, true);
+    },
+    render(t) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      let shakeX = 0;
+      let shakeY = 0;
+      for (const tk of [...KNOCKS, T_SHATTER]) {
+        const d = t - tk;
+        if (d >= 0 && d < 0.28) {
+          const mag = tk === T_SHATTER ? 28 : 14;
+          shakeX += mag * Math.exp(-d * 18) * Math.sin(d * 85 + tk * 10);
+          shakeY += mag * Math.exp(-d * 18) * Math.cos(d * 72 + tk * 7);
+        }
+      }
+
+      if (t < T_SHATTER) {
+        ctx.save();
+        ctx.translate(shakeX, shakeY);
+        renderPreShatter(ctx, t, false);
+        ctx.restore();
+      } else {
+        ctx.save();
+        ctx.translate(shakeX, shakeY);
+        renderHeroStage(ctx, t);
+
+        const tauS = t - T_SHATTER;
+        let ox = 960;
+        let oy = IMPACT.y;
+        let orad = 112;
+        if (t < T_LAND) {
+          const u = inv(T_SHATTER, T_LAND, t);
+          oy = lerp(IMPACT.y, 296, E.outCubic(u)) - Math.sin(u * Math.PI) * 140;
+          orad = lerp(126, 66, E.inOutCubic(u));
+        } else {
+          const tb = t - T_LAND;
+          const bnc = tb < 0.48 ? Math.abs(Math.sin(tb * 13)) * Math.exp(-tb * 8) * 28 : 0;
+          oy = 296 - bnc;
+          orad = 66;
+        }
+        drawSphere(ctx, ox, oy, orad, 0.85);
+
+        // Dark smoked-indigo 3D shards flying outward in crisp contrast over the bright golden sunburst poster!
+        if (tauS < 1.28 && FROZEN_GLASS) {
+          for (let ci = 0; ci < CRACK.cells.length; ci++) {
+            const cell = CRACK.cells[ci];
+            const dt = tauS - cell.delay;
+            if (dt < 0) {
+              ctx.save();
+              ctx.beginPath();
+              cell.poly.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+              ctx.closePath();
+              ctx.clip();
+              ctx.drawImage(FROZEN_GLASS, 0, 0);
+              ctx.restore();
+              continue;
+            }
+            const x3 = cell.cx + cell.vx * dt;
+            const y3 = cell.cy + cell.vy * dt + 0.5 * cell.grav * dt * dt;
+            const z3 = FOCAL - cell.vz * dt;
+            if (z3 <= 70) continue;
+
+            const pScale = FOCAL / z3;
+            const px = W / 2 + (x3 - W / 2) * pScale;
+            const py = H / 2 + (y3 - H / 2) * pScale;
+            if (px < -520 || px > W + 520 || py < -520 || py > H + 520) continue;
+
+            const rot = cell.rotSpeed * dt;
+            const cosTilt = Math.cos(cell.tiltSpeed * dt);
+            const absTilt = Math.max(0.18, Math.abs(cosTilt));
+            const shardAlpha = clamp(1 - inv(0.78, 1.25, dt), 0, 1);
+            if (shardAlpha <= 0.02) continue;
+
+            ctx.save();
+            ctx.globalAlpha = shardAlpha;
+            ctx.translate(px, py);
+            ctx.scale(pScale, pScale);
+            ctx.rotate(cell.tiltTiltAxis);
+            ctx.scale(1, absTilt);
+            ctx.rotate(-cell.tiltTiltAxis + rot);
+            ctx.translate(-cell.cx, -cell.cy);
+
+            ctx.beginPath();
+            cell.poly.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+            ctx.closePath();
+
+            ctx.save();
+            ctx.clip();
+            ctx.drawImage(FROZEN_GLASS, 0, 0);
+            const glint = Math.pow(clamp(1 - Math.abs(Math.abs(cosTilt) - 0.55) * 3.0, 0, 1), 2);
+            if (glint > 0.05) {
+              ctx.fillStyle = `rgba(255, 255, 255, ${0.58 * glint})`;
+              ctx.fillRect(cell.cx - 500, cell.cy - 500, 1000, 1000);
+            }
+            ctx.restore();
+
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 3.0;
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+
+        if (tauS < 0.26) {
+          const fa = 1 - tauS / 0.26;
+          ctx.fillStyle = `rgba(255, 255, 255, ${0.55 * fa * fa})`;
+          ctx.fillRect(0, 0, W, H);
+        }
+        ctx.restore();
+      }
+
+      if (!Cine.NOLABEL && C.brand) {
+        ctx.save();
+        ctx.globalAlpha = 0.55;
+        ctx.fillStyle = t >= T_SHATTER ? '#111216' : '#ffffff';
+        ctx.font = `700 13px ${K.FONT_MONO}`;
+        K.drawTrackingText(ctx, C.brand, W - 52, H - 50, 1.5, 'right');
+        ctx.restore();
+      }
+    },
+  });
+})();
+</script>
+</body>
+</html>

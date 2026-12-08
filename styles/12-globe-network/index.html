@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>12 · 三维地球全球飞线 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/gl.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, smoothstep, win, E, rng } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    kicker: '12 · 3D GLOBAL NETWORK',
+    title: '连接全球每一处节点',
+    sub: '三维点阵地球与跨洲大圆飞线 · 全球网络协同可视化',
+    brand: '',
+  });
+
+  Cine.shaderHandlesJitter = true;
+  const stage = Cine.makeStage('#020614');
+  const { gl, width: PW, height: PH } = CineGL.createContext(stage, 0);
+
+  const hdr = CineGL.createTarget(gl, PW, PH, { float: true });
+  const dw = Math.max(4, (PW / 4) | 0);
+  const dh = Math.max(4, (PH / 4) | 0);
+  const bA = CineGL.createTarget(gl, dw, dh, { float: true });
+  const bB = CineGL.createTarget(gl, dw, dh, { float: true });
+
+  // Pass 1: Analytical Ray-Sphere Ocean Globe using the EXACT inverse matrix of makeProj(FOV_DEG, aspect)
+  const globeBgQuad = CineGL.createShaderQuad(
+    gl,
+    `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 fragColor;
+
+uniform vec2 uRes;
+uniform vec2 uJit;
+uniform vec3 uGlobeC;
+uniform float uGlobeR;
+uniform float uCamDist;
+uniform float uTanHalf;
+uniform float uAspect;
+uniform float uTime;
+
+void main() {
+  vec2 ndc = ((gl_FragCoord.xy + uJit) / uRes) * 2.0 - 1.0;
+  vec3 ro = vec3(0.0, 0.0, uCamDist);
+  vec3 rd = normalize(vec3(ndc.x * uAspect * uTanHalf, ndc.y * uTanHalf, -1.0));
+
+  vec3 bg = mix(vec3(0.010, 0.022, 0.060), vec3(0.004, 0.008, 0.024), smoothstep(0.0, 0.95, length(ndc)));
+  vec2 sg = floor((gl_FragCoord.xy + uJit) / 14.0);
+  float rnd = fract(sin(dot(sg, vec2(127.1, 311.7))) * 43758.5453);
+  if (rnd > 0.974) {
+    vec2 sf = fract((gl_FragCoord.xy + uJit) / 14.0) - 0.5;
+    bg += vec3(0.55, 0.78, 1.0) * exp(-dot(sf, sf) * 26.0) * (0.4 + 0.6 * sin(uTime * 2.0 + rnd * 50.0)) * 0.52;
+  }
+
+  vec3 oc = ro - uGlobeC;
+  float b = dot(oc, rd);
+  float c = dot(oc, oc) - uGlobeR * uGlobeR;
+  float disc = b * b - c;
+
+  vec3 col = bg;
+  if (disc > 0.0) {
+    float tHit = -b - sqrt(disc);
+    vec3 hp = ro + rd * tHit;
+    vec3 nor = normalize(hp - uGlobeC);
+    float rim = pow(clamp(1.0 - max(dot(nor, -rd), 0.0), 0.0, 1.0), 5.2);
+    float key = max(0.0, dot(nor, normalize(vec3(-0.55, 0.45, 0.65))));
+    col = vec3(0.007, 0.020, 0.062) * (0.40 + 0.75 * key) + vec3(0.08, 0.76, 1.15) * rim * 0.58;
+  } else {
+    float closest = length(oc - rd * max(0.0, -b)) - uGlobeR;
+    col += vec3(0.04, 0.45, 0.92) * exp(-max(0.0, closest) * 14.5) * 0.28;
+  }
+
+  fragColor = vec4(col, 1.0);
+}`
+  );
+
+  // Build Fibonacci sphere surface continent dots + major hubs + spherical great-circle arcs
+  const rand = rng(1212);
+  const R_EARTH = 1.62;
+
+  function llToXYZ(latDeg, lonDeg, r = R_EARTH) {
+    const la = (latDeg * Math.PI) / 180;
+    const lo = (lonDeg * Math.PI) / 180;
+    return [r * Math.cos(la) * Math.sin(lo), r * Math.sin(la), r * Math.cos(la) * Math.cos(lo)];
+  }
+
+  // Sculpted continental landmass lobes [lat, lon, wLat, wLon, amp]
+  const LAND = [
+    [35, 108, 17, 25, 1.0], [23, 114, 13, 16, 0.92], [53, 94, 15, 44, 0.95], [21, 78, 13, 13, 0.92],
+    [48, 13, 13, 22, 0.95], [56, 36, 13, 20, 0.90], [16, 20, 21, 20, 0.96], [-16, 24, 15, 13, 0.88],
+    [41, -98, 17, 28, 1.0], [58, -110, 13, 30, 0.90], [18, -96, 10, 12, 0.78],
+    [-12, -58, 21, 16, 0.98], [-25, 134, 11, 16, 0.94], [36, 139, 8, 8, 0.80],
+    [1, 108, 9, 14, 0.72], [-7, 112, 7, 12, 0.70],
+  ];
+  function landMask(lat, lon) {
+    let s = 0;
+    for (const [cla, clo, wla, wlo, amp] of LAND) {
+      let dlo = Math.abs(lon - clo);
+      if (dlo > 180) dlo = 360 - dlo;
+      const d = ((lat - cla) / wla) ** 2 + (dlo / wlo) ** 2;
+      s += amp * Math.exp(-d * 1.55);
+    }
+    return s;
+  }
+
+  const pts = [];
+  const ptMeta = []; // x=seed, y=kind (0.4=graticule, 1.0=land, 2.0=hub beacon), z=landAmp
+  const FIB_N = 32000;
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < FIB_N; i++) {
+    const y = 1 - (i / (FIB_N - 1)) * 2;
+    const r = Math.sqrt(Math.max(0, 1 - y * y));
+    const th = golden * i;
+    const x = Math.cos(th) * r;
+    const z = Math.sin(th) * r;
+    const lat = (Math.asin(y) * 180) / Math.PI;
+    const lon = (Math.atan2(x, z) * 180) / Math.PI;
+    const m = landMask(lat, lon) + (rand() - 0.5) * 0.18;
+    if (m > 0.52) {
+      pts.push(x * (R_EARTH + 0.008), y * (R_EARTH + 0.008), z * (R_EARTH + 0.008));
+      ptMeta.push(rand(), 1.0, clamp((m - 0.5) * 1.4, 0, 1), 0);
+    }
+  }
+  // Subtle crisp 15-degree ocean graticule meridians & parallels so 3D sphere volume reads unmistakably
+  for (let lat = -75; lat <= 75; lat += 15) {
+    for (let lon = -180; lon < 180; lon += 4) {
+      const [gx, gy, gz] = llToXYZ(lat, lon, R_EARTH + 0.003);
+      pts.push(gx, gy, gz);
+      ptMeta.push(0.5, 0.4, 0.25, 0);
+    }
+  }
+  for (let lon = -180; lon < 180; lon += 30) {
+    for (let lat = -84; lat <= 84; lat += 4) {
+      const [gx, gy, gz] = llToXYZ(lat, lon, R_EARTH + 0.003);
+      pts.push(gx, gy, gz);
+      ptMeta.push(0.5, 0.4, 0.25, 0);
+    }
+  }
+
+  const HUBS = [
+    { name: '上海 SHANGHAI', ll: [31, 121] },
+    { name: '东京 TOKYO', ll: [35, 139] },
+    { name: '新加坡 SINGAPORE', ll: [1, 103] },
+    { name: '迪拜 DUBAI', ll: [25, 55] },
+    { name: '伦敦 LONDON', ll: [51, 0] },
+    { name: '法兰克福 FRANKFURT', ll: [50, 8] },
+    { name: '纽约 NEW YORK', ll: [40, -74] },
+    { name: '旧金山 SAN FRANCISCO', ll: [37, -122] },
+    { name: '圣保罗 SAO PAULO', ll: [-23, -46] },
+    { name: '悉尼 SYDNEY', ll: [-33, 151] },
+  ];
+  for (let h = 0; h < HUBS.length; h++) {
+    const [la, lo] = HUBS[h].ll;
+    const [hx, hy, hz] = llToXYZ(la, lo, R_EARTH + 0.015);
+    pts.push(hx, hy, hz);
+    ptMeta.push(h / HUBS.length, 2.0, 1.0, 0);
+  }
+  const NUM_PTS = pts.length / 3;
+
+  // Connect hub pairs via exact spherical great-circle slerp (avoid antipodes dot < -0.85)
+  const arcPos = [];
+  const arcMeta = [];
+  const pairs = [];
+  for (let i = 0; i < HUBS.length; i++) {
+    for (let step = 1; step <= 3; step++) {
+      const j = (i + step) % HUBS.length;
+      const uA = llToXYZ(HUBS[i].ll[0], HUBS[i].ll[1], 1.0);
+      const uB = llToXYZ(HUBS[j].ll[0], HUBS[j].ll[1], 1.0);
+      const d = uA[0] * uB[0] + uA[1] * uB[1] + uA[2] * uB[2];
+      if (d > -0.78) pairs.push([HUBS[i].ll, HUBS[j].ll, pairs.length, uA, uB, Math.acos(clamp(d, -1, 1))]);
+    }
+  }
+  const SEGS = 48;
+  function sinLerp(a, b, u, om) {
+    if (om < 0.01) return a;
+    const so = Math.sin(om);
+    const wa = Math.sin((1 - u) * om) / so;
+    const wb = Math.sin(u * om) / so;
+    return [a[0] * wa + b[0] * wb, a[1] * wa + b[1] * wb, a[2] * wa + b[2] * wb];
+  }
+  for (const [, , idx, uA, uB, ang] of pairs) {
+    const archH = 0.14 + Math.sin(ang * 0.5) * 0.44;
+    const delay = (idx / pairs.length) * 1.95;
+    const isGold = idx % 3 === 0 ? 1.0 : 0.0;
+    const evalCurve = (u) => {
+      const s = sinLerp(uA, uB, u, ang);
+      const r = R_EARTH + 0.016 + Math.sin(u * Math.PI) * archH;
+      return [s[0] * r, s[1] * r, s[2] * r];
+    };
+    for (let s = 0; s < SEGS; s++) {
+      const u0 = s / SEGS;
+      const u1 = (s + 1) / SEGS;
+      const q0 = evalCurve(u0);
+      const q1 = evalCurve(u1);
+      arcPos.push(q0[0], q0[1], q0[2], q1[0], q1[1], q1[2]);
+      arcMeta.push(u0, delay, idx / pairs.length, isGold, u1, delay, idx / pairs.length, isGold);
+    }
+  }
+  const NUM_ARC_VERTS = arcPos.length / 3;
+
+  function buildProg(vsSrc, fsSrc) {
+    const mk = (type, src) => {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+      return sh;
+    };
+    const p = gl.createProgram();
+    gl.attachShader(p, mk(gl.VERTEX_SHADER, vsSrc));
+    gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fsSrc));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    return p;
+  }
+
+  const PT_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec4 aMeta;
+uniform mat4 uVP;
+uniform mat4 uModel;
+uniform vec3 uCamPos;
+uniform vec3 uGlobeC;
+uniform float uTime;
+uniform float uScale;
+uniform vec2 uRes;
+uniform vec2 uJit;
+out vec3 vCol;
+out float vVis;
+void main() {
+  vec4 wPos = uModel * vec4(aPos, 1.0);
+  vec3 wNorm = normalize(wPos.xyz - uGlobeC);
+  vec3 vDir = normalize(uCamPos - wPos.xyz);
+  float facing = smoothstep(-0.02, 0.22, dot(wNorm, vDir));
+
+  vec4 clip = uVP * wPos;
+  clip.xy += (uJit / uRes) * 2.0 * clip.w;
+  gl_Position = clip;
+  gl_PointSize = (aMeta.y > 1.5 ? 10.5 : aMeta.y > 0.6 ? 4.4 : 1.7) * uScale * (3.8 / max(1.0, clip.w));
+
+  vec3 cLand = mix(vec3(0.18, 0.72, 1.08), vec3(0.55, 0.98, 1.12), aMeta.z);
+  vec3 cGrid = vec3(0.08, 0.36, 0.65) * 0.42;
+  vec3 cHub = vec3(1.55, 1.08, 0.25);
+  vec3 ptCol = aMeta.y > 1.5 ? cHub : mix(cGrid, cLand, step(0.6, aMeta.y));
+  vCol = ptCol * facing * (0.78 + 0.28 * sin(uTime * 2.4 + aMeta.x * 16.0));
+  vVis = facing;
+}`;
+
+  const PT_FS = `#version 300 es
+precision highp float;
+in vec3 vCol;
+in float vVis;
+out vec4 fragColor;
+void main() {
+  if (vVis < 0.02) discard;
+  vec2 uv = gl_PointCoord * 2.0 - 1.0;
+  float r2 = dot(uv, uv);
+  if (r2 > 1.0) discard;
+  float a = exp(-r2 * 2.8);
+  fragColor = vec4(vCol * a, a * vVis);
+}`;
+
+  // Arc Vertex Shader with EXACT 3D Ray-Sphere Horizon Occlusion (zero ghost lines behind the Earth!)
+  const ARC_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec4 aMeta;
+uniform mat4 uVP;
+uniform mat4 uModel;
+uniform vec3 uCamPos;
+uniform vec3 uGlobeC;
+uniform float uGlobeR;
+uniform float uTime;
+uniform vec2 uRes;
+uniform vec2 uJit;
+out vec3 vCol;
+out float vVis;
+void main() {
+  vec4 wPos = uModel * vec4(aPos, 1.0);
+  vec3 toV = wPos.xyz - uCamPos;
+  float distV = length(toV);
+  vec3 dir = toV / max(0.001, distV);
+
+  // Analytical sphere intersection against 0.995 * uGlobeR to discard back-hemisphere vertices
+  vec3 oc = uCamPos - uGlobeC;
+  float b = dot(oc, dir);
+  float rOcc = uGlobeR * 0.994;
+  float c = dot(oc, oc) - rOcc * rOcc;
+  float disc = b * b - c;
+  float occ = 1.0;
+  if (disc > 0.0) {
+    float tSph = -b - sqrt(disc);
+    if (tSph > 0.0 && tSph < distV - 0.02) occ = 0.0;
+  }
+
+  vec4 clip = uVP * wPos;
+  clip.xy += (uJit / uRes) * 2.0 * clip.w;
+  gl_Position = clip;
+
+  float grow = smoothstep(aMeta.y + 0.25, aMeta.y + 1.35, uTime);
+  float arcVis = smoothstep(aMeta.x - 0.02, aMeta.x + 0.04, grow);
+  float pulsePos = fract(uTime * 0.58 - aMeta.z * 1.4);
+  float packet = exp(-pow((aMeta.x - pulsePos) / 0.085, 2.0)) * step(0.92, grow);
+  vec3 base = mix(vec3(0.10, 0.90, 1.18), vec3(1.45, 0.92, 0.24), aMeta.w);
+  vCol = (base * 0.45 + vec3(1.6, 1.45, 1.0) * packet) * occ * arcVis;
+  vVis = occ * arcVis;
+}`;
+
+  const ARC_FS = `#version 300 es
+precision highp float;
+in vec3 vCol;
+in float vVis;
+out vec4 fragColor;
+void main() {
+  if (vVis < 0.04) discard;
+  fragColor = vec4(vCol, vVis);
+}`;
+
+  const ptProg = buildProg(PT_VS, PT_FS);
+  const arcProg = buildProg(ARC_VS, ARC_FS);
+
+  const mkVao = (verts, metas) => {
+    const v = gl.createVertexArray();
+    gl.bindVertexArray(v);
+    const b0 = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, b0);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    const b1 = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, b1);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(metas), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+    return v;
+  };
+  const ptVao = mkVao(pts, ptMeta);
+  const arcVao = mkVao(arcPos, arcMeta);
+
+  const brightQuad = CineGL.createShaderQuad(
+    gl,
+    `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 fragColor;
+uniform sampler2D sSrc;
+void main() {
+  vec3 c = texture(sSrc, vUv).rgb;
+  float l = max(c.r, max(c.g, c.b));
+  fragColor = vec4(c * smoothstep(0.68, 1.22, l), 1.0);
+}`
+  );
+  const blurQuad = CineGL.createShaderQuad(
+    gl,
+    `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 fragColor;
+uniform sampler2D sSrc; uniform vec2 uDir;
+void main() {
+  vec3 c = texture(sSrc, vUv).rgb * 0.227027;
+  c += texture(sSrc, clamp(vUv + uDir * 1.3846, 0.001, 0.999)).rgb * 0.316216;
+  c += texture(sSrc, clamp(vUv - uDir * 1.3846, 0.001, 0.999)).rgb * 0.316216;
+  c += texture(sSrc, clamp(vUv + uDir * 3.2308, 0.001, 0.999)).rgb * 0.070270;
+  c += texture(sSrc, clamp(vUv - uDir * 3.2308, 0.001, 0.999)).rgb * 0.070270;
+  fragColor = vec4(c, 1.0);
+}`
+  );
+  const compQuad = CineGL.createShaderQuad(
+    gl,
+    `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 fragColor;
+uniform sampler2D sScene; uniform sampler2D sBloom;
+vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+void main() {
+  vec3 col = texture(sScene, vUv).rgb + texture(sBloom, vUv).rgb * 0.78;
+  col = aces(col * 1.12);
+  col = pow(col, vec3(1.0 / 2.2));
+  vec2 d = vUv - 0.5;
+  col *= 1.0 - 0.30 * smoothstep(0.45, 1.05, length(d * vec2(1.1, 1.0)));
+  fragColor = vec4(col, 1.0);
+}`
+  );
+
+  const FOV_DEG = 36;
+  const TAN_HALF = Math.tan((FOV_DEG * Math.PI) / 360);
+
+  function mul4(a, b) {
+    const o = new Float32Array(16);
+    for (let c = 0; c < 4; c++) {
+      for (let r = 0; r < 4; r++) {
+        o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+      }
+    }
+    return o;
+  }
+
+  function makeProj(fovDeg, aspect) {
+    const f = 1 / Math.tan((fovDeg * Math.PI) / 360);
+    const n = 0.2, far = 40;
+    return new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + n) / (n - far), -1, 0, 0, (2 * far * n) / (n - far), 0]);
+  }
+
+  function makeModel(tx, rotY, rotX) {
+    const cy = Math.cos(rotY), sy = Math.sin(rotY);
+    const cx = Math.cos(rotX), sx = Math.sin(rotX);
+    const ryM = new Float32Array([cy, 0, -sy, 0, 0, 1, 0, 0, sy, 0, cy, 0, 0, 0, 0, 1]);
+    const rxM = new Float32Array([1, 0, 0, 0, 0, cx, sx, 0, 0, -sx, cx, 0, 0, 0, 0, 1]);
+    const trM = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, tx, 0, 0, 1]);
+    return mul4(trM, mul4(rxM, ryM));
+  }
+
+  function xf4(m, v) {
+    const x = m[0] * v[0] + m[4] * v[1] + m[8] * v[2] + m[12];
+    const y = m[1] * v[0] + m[5] * v[1] + m[9] * v[2] + m[13];
+    const z = m[2] * v[0] + m[6] * v[1] + m[10] * v[2] + m[14];
+    const w = m[3] * v[0] + m[7] * v[1] + m[11] * v[2] + m[15];
+    return [x, y, z, w];
+  }
+
+  const { ctx } = Cine.canvas2d(stage, 2);
+
+  Cine.scene({
+    title: '12 · 三维地球全球飞线',
+    duration: 10,
+    fps: 30,
+    fonts: [`900 72px ${K.FONT_SANS}`, `600 17px ${K.FONT_MONO}`],
+    cues: [
+      { t: 0.35, sfx: 'sonar_ping', gain: 0.72, pan: 0.25 },
+      { t: 1.40, sfx: 'arc_launch', gain: 0.76, pan: 0.15 },
+      { t: 2.80, sfx: 'sonar_ping', gain: 0.68, pan: 0.35 },
+      { t: 4.50, sfx: 'arc_launch', gain: 0.76, pan: 0.10 },
+      { t: 6.40, sfx: 'sonar_ping', gain: 0.65, pan: 0.30 },
+    ],
+    render(t) {
+      const camDist = lerp(6.75, 5.85, win(t, 0, 8.5, E.inOutCubic));
+      const viewM = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -camDist, 1]);
+      const vp = mul4(makeProj(FOV_DEG, PW / PH), viewM);
+      const globeX = 0.88;
+      const modelM = makeModel(globeX, -1.92 + t * 0.20, 0.24);
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, hdr.fb);
+      gl.viewport(0, 0, PW, PH);
+      gl.disable(gl.BLEND);
+      globeBgQuad.use().set({
+        uRes: [PW, PH],
+        uJit: Cine.jitter,
+        uGlobeC: [globeX, 0.0, 0.0],
+        uGlobeR: R_EARTH,
+        uCamDist: camDist,
+        uTanHalf: TAN_HALF,
+        uAspect: PW / PH,
+        uTime: t,
+      }).draw(hdr);
+
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE);
+
+      gl.useProgram(ptProg);
+      gl.uniformMatrix4fv(gl.getUniformLocation(ptProg, 'uVP'), false, vp);
+      gl.uniformMatrix4fv(gl.getUniformLocation(ptProg, 'uModel'), false, modelM);
+      gl.uniform3f(gl.getUniformLocation(ptProg, 'uCamPos'), 0, 0, camDist);
+      gl.uniform3f(gl.getUniformLocation(ptProg, 'uGlobeC'), globeX, 0, 0);
+      gl.uniform1f(gl.getUniformLocation(ptProg, 'uTime'), t);
+      gl.uniform1f(gl.getUniformLocation(ptProg, 'uScale'), RS);
+      gl.uniform2f(gl.getUniformLocation(ptProg, 'uRes'), PW, PH);
+      gl.uniform2f(gl.getUniformLocation(ptProg, 'uJit'), Cine.jitter[0], Cine.jitter[1]);
+      gl.bindVertexArray(ptVao);
+      gl.drawArrays(gl.POINTS, 0, NUM_PTS);
+
+      gl.useProgram(arcProg);
+      gl.uniformMatrix4fv(gl.getUniformLocation(arcProg, 'uVP'), false, vp);
+      gl.uniformMatrix4fv(gl.getUniformLocation(arcProg, 'uModel'), false, modelM);
+      gl.uniform3f(gl.getUniformLocation(arcProg, 'uCamPos'), 0, 0, camDist);
+      gl.uniform3f(gl.getUniformLocation(arcProg, 'uGlobeC'), globeX, 0, 0);
+      gl.uniform1f(gl.getUniformLocation(arcProg, 'uGlobeR'), R_EARTH);
+      gl.uniform1f(gl.getUniformLocation(arcProg, 'uTime'), t);
+      gl.uniform2f(gl.getUniformLocation(arcProg, 'uRes'), PW, PH);
+      gl.uniform2f(gl.getUniformLocation(arcProg, 'uJit'), Cine.jitter[0], Cine.jitter[1]);
+      gl.bindVertexArray(arcVao);
+      gl.drawArrays(gl.LINES, 0, NUM_ARC_VERTS);
+
+      gl.bindVertexArray(null);
+      gl.disable(gl.BLEND);
+
+      brightQuad.use().set({ sSrc: { tex: hdr.tex, unit: 0 } }).draw(bA);
+      blurQuad.use().set({ sSrc: { tex: bA.tex, unit: 0 }, uDir: [1 / dw, 0] }).draw(bB);
+      blurQuad.use().set({ sSrc: { tex: bB.tex, unit: 0 }, uDir: [0, 1 / dh] }).draw(bA);
+      blurQuad.use().set({ sSrc: { tex: bA.tex, unit: 0 }, uDir: [1.5 / dw, 0] }).draw(bB);
+      blurQuad.use().set({ sSrc: { tex: bB.tex, unit: 0 }, uDir: [0, 1.5 / dh] }).draw(bA);
+
+      gl.viewport(0, 0, PW, PH);
+      compQuad.use().set({ sScene: { tex: hdr.tex, unit: 0 }, sBloom: { tex: bA.tex, unit: 1 } }).draw(null);
+
+      // 2D Telemetry HUD: Projected Sonar Ripples + Bilingual Hub Callouts + Left Editorial Title
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      const placedBoxes = [];
+      HUBS.forEach((hub, hIdx) => {
+        const local = llToXYZ(hub.ll[0], hub.ll[1], R_EARTH + 0.015);
+        const wP = xf4(modelM, local);
+        const nx = wP[0] - globeX, ny = wP[1], nz = wP[2];
+        const nLen = Math.hypot(nx, ny, nz) || 1;
+        const vx = -wP[0], vy = -wP[1], vz = camDist - wP[2];
+        const vLen = Math.hypot(vx, vy, vz) || 1;
+        const facing = (nx * vx + ny * vy + nz * vz) / (nLen * vLen);
+        if (facing < 0.36) return;
+
+        const clip = xf4(vp, wP);
+        if (clip[3] <= 0.1) return;
+        const sx = (clip[0] / clip[3] * 0.5 + 0.5) * W;
+        const sy = (0.5 - clip[1] / clip[3] * 0.5) * H;
+        if (sx < 660 || sx > W - 150 || sy < 70 || sy > H - 70) return;
+
+        ctx.save();
+        ctx.font = `600 12px ${K.FONT_MONO}`;
+        const tw = ctx.measureText(hub.name).width + 16;
+        const bx = sx + 26, by = sy - 25, bw = tw, bh = 22;
+        const collides = placedBoxes.some(
+          (r) => !(bx + bw + 8 < r.x || bx - 8 > r.x + r.w || by + bh + 6 < r.y || by - 6 > r.y + r.h)
+        );
+        if (collides) { ctx.restore(); return; }
+        placedBoxes.push({ x: bx, y: by, w: bw, h: bh });
+
+        const alpha = smoothstep(0.36, 0.58, facing) * win(t, 0.4 + hIdx * 0.08, 0.5, E.outCubic);
+        const pulse = (t * 0.72 + hIdx * 0.23) % 1;
+
+        ctx.globalAlpha = alpha;
+        // Expanding golden sonar ripple around hub node
+        ctx.strokeStyle = `rgba(251, 191, 36, ${(1 - pulse) * 0.85})`;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 5 + pulse * 24, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Crisp leader dot + floating pill label
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(sx + 5, sy - 4);
+        ctx.lineTo(sx + 18, sy - 14);
+        ctx.lineTo(sx + 26, sy - 14);
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(6, 14, 34, 0.78)';
+        ctx.fill(K.roundRectPath(bx, by, bw, bh, 6));
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+        ctx.stroke(K.roundRectPath(bx, by, bw, bh, 6));
+        ctx.fillStyle = '#e0f2fe';
+        ctx.textAlign = 'left';
+        ctx.fillText(hub.name, sx + 34, sy - 10);
+        ctx.restore();
+      });
+
+      const tIn = win(t, 0.45, 0.90, E.outCubic);
+      if (tIn > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = tIn;
+        const dx = lerp(-24, 0, tIn);
+
+        ctx.fillStyle = '#38bdf8';
+        ctx.font = `700 17px ${K.FONT_MONO}`;
+        ctx.textAlign = 'left';
+        K.drawTrackingText(ctx, C.kicker, 108 + dx, 424, 3.8, 'left');
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = `900 70px ${K.FONT_SANS}`;
+        ctx.fillText(C.title, 108 + dx, 508);
+
+        ctx.fillStyle = 'rgba(226, 232, 240, 0.76)';
+        ctx.font = `400 22px ${K.FONT_SANS}`;
+        K.drawTrackingText(ctx, C.sub, 108 + dx, 560, 1.2, 'left');
+
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(108 + dx, 608, 64 * win(t, 0.85, 0.7, E.outExpo), 3);
+        ctx.restore();
+      }
+      K.drawCornerSignature(ctx, C.brand, t, 0.34);
+    },
+  });
+})();
+</script>
+</body>
+</html>

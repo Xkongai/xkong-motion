@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>26 · 流金水晶沙漏 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, inv, E } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    plinthTag: 'CHRONO ATELIER // GOLDEN DISTILLATION',
+    flipTag: '180° 翻转倒置 · 开启黄金淬炼',
+    pourTag: '百倍信息流沙 · 凝结核心结晶',
+    kicker: 'TIME DISTILLATION · 高密度干货',
+    title: '时间淬炼局',
+    sub: '浓缩百小时阅读 · 留住黄金三分钟',
+    brand: '',
+  });
+
+  const stage = Cine.makeStage('#fbf8f1');
+  const { ctx } = Cine.canvas2d(stage, 1);
+
+  const T_FLIP0 = 0.12;
+  const T_FLIP1 = 0.78;
+  let GRAINS = [];
+
+  function bulbHalfWidth(yAbs) {
+    // Smooth voluptuous blown-crystal hourglass profile from neck (y=0, w=14) to belly (y=135, w=148) to cap (y=235, w=118)
+    const u = clamp(yAbs / 235, 0, 1);
+    return 14 + 142 * Math.pow(Math.sin(u * Math.PI * 0.82), 1.15);
+  }
+
+  function traceBulbOutline(c, signY) {
+    c.beginPath();
+    for (let i = 0; i <= 36; i++) {
+      const y = (i / 36) * 235;
+      const w = bulbHalfWidth(y);
+      if (i === 0) c.moveTo(-w, signY * y);
+      else c.lineTo(-w, signY * y);
+    }
+    for (let i = 36; i >= 0; i--) {
+      const y = (i / 36) * 235;
+      const w = bulbHalfWidth(y);
+      c.lineTo(w, signY * y);
+    }
+    c.closePath();
+  }
+
+  function drawHourglassUnit(c, cx, cy, scale, t) {
+    c.save();
+    c.translate(cx, cy);
+    c.scale(scale, scale);
+
+    // 1. Ground Shadow + Heavy Walnut & 24K Turned-Brass Gimbal Stand (stationary!)
+    c.fillStyle = 'rgba(69, 26, 3, 0.18)';
+    c.beginPath(); c.ellipse(0, 326, 235, 36, 0, 0, Math.PI * 2); c.fill();
+
+    // Walnut plinth base
+    const wg = c.createLinearGradient(-220, 286, 220, 338);
+    wg.addColorStop(0, '#92400e');
+    wg.addColorStop(0.5, '#451a03');
+    wg.addColorStop(1, '#290f02');
+    c.fillStyle = wg;
+    c.fill(K.roundRectPath(-220, 284, 440, 54, 18));
+    c.strokeStyle = '#1c1917'; c.lineWidth = 5;
+    c.stroke(K.roundRectPath(-220, 284, 440, 54, 18));
+
+    // Left & Right Curved Brass Gimbal Yoke Pillars supporting pivot axle at (0, 0)!
+    c.strokeStyle = '#1c1917'; c.lineWidth = 24; c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(-185, 284); c.quadraticCurveTo(-245, 90, -192, 0);
+    c.moveTo(185, 284);  c.quadraticCurveTo(245, 90, 192, 0);
+    c.stroke();
+
+    const brassStroke = c.createLinearGradient(-230, 0, 230, 284);
+    brassStroke.addColorStop(0, '#fef08a');
+    brassStroke.addColorStop(0.5, '#f59e0b');
+    brassStroke.addColorStop(1, '#b45309');
+    c.strokeStyle = brassStroke; c.lineWidth = 14;
+    c.beginPath();
+    c.moveTo(-185, 284); c.quadraticCurveTo(-245, 90, -192, 0);
+    c.moveTo(185, 284);  c.quadraticCurveTo(245, 90, 192, 0);
+    c.stroke();
+
+    // 2. Rotating Hourglass Body (Flips 180 deg from PI -> 0 during 0.12 -> 0.78s!)
+    const flipU = E.outBack(inv(T_FLIP0, T_FLIP1, t), 1.18);
+    const bodyRot = (1 - flipU) * Math.PI;
+    const pourFrac = clamp(inv(T_FLIP1 + 0.02, 5.2, t), 0, 0.82);
+    const pouring = t >= T_FLIP1 - 0.02;
+
+    c.save();
+    c.rotate(bodyRot);
+
+    // Outer 24K Brass Twin Pillar Rods & End Caps of the Hourglass Cage
+    [-162, 162].forEach((rx) => {
+      c.fillStyle = '#d97706';
+      c.fillRect(rx - 6, -242, 12, 484);
+      c.strokeStyle = '#1c1917'; c.lineWidth = 3.5;
+      c.strokeRect(rx - 6, -242, 12, 484);
+    });
+
+    // Blown-Crystal Glass Bulbs (Top: signY = -1, Bottom: signY = +1)
+    [-1, 1].forEach((signY) => {
+      c.save();
+      traceBulbOutline(c, signY);
+      c.clip();
+
+      // Crystal glass ambient sky tint
+      const gg = c.createRadialGradient(-45, signY * 120, 14, 0, signY * 120, 175);
+      gg.addColorStop(0, '#ffffff');
+      gg.addColorStop(0.65, '#f0f9ff');
+      gg.addColorStop(1, '#bae6fd');
+      c.fillStyle = gg;
+      c.fillRect(-180, -250, 360, 500);
+
+      // Volumetric 24K Gold Sand inside Top & Bottom Bulbs!
+      const sg = c.createLinearGradient(-140, 0, 140, 0);
+      sg.addColorStop(0.0, '#b45309');
+      sg.addColorStop(0.35, '#fbbf24');
+      sg.addColorStop(0.62, '#fef08a');
+      sg.addColorStop(1.0, '#d97706');
+
+      if (signY === -1) {
+        // Upper bulb sand: full before flip finishes, then drains down with central funnel dimple!
+        const rem = 1 - pourFrac * 0.85;
+        const sandTopY = -28 - rem * 168;
+        const dimple = pouring ? 26 : 0;
+        c.fillStyle = sg;
+        c.beginPath();
+        c.moveTo(-170, 0);
+        c.lineTo(-170, sandTopY);
+        c.quadraticCurveTo(0, sandTopY + dimple, 170, sandTopY);
+        c.lineTo(170, 0);
+        c.closePath();
+        c.fill();
+
+        // Top 3D elliptical golden sand surface meniscus!
+        c.fillStyle = '#fef08a';
+        c.beginPath();
+        const surfW = bulbHalfWidth(Math.abs(sandTopY)) * 0.96;
+        c.ellipse(0, sandTopY + dimple * 0.35, surfW, 14, 0, 0, Math.PI * 2);
+        c.fill();
+        c.strokeStyle = '#d97706'; c.lineWidth = 2.5; c.stroke();
+      } else if (pouring) {
+        // Lower bulb rising 3D conical golden sand dune!
+        const pileH = 26 + pourFrac * 175;
+        const baseY = 235;
+        const peakY = baseY - pileH;
+        c.fillStyle = sg;
+        c.beginPath();
+        c.moveTo(-175, baseY + 10);
+        c.lineTo(-165, baseY - pileH * 0.32);
+        c.quadraticCurveTo(0, peakY - 18, 165, baseY - pileH * 0.32);
+        c.lineTo(175, baseY + 10);
+        c.closePath();
+        c.fill();
+        c.strokeStyle = '#b45309'; c.lineWidth = 3; c.stroke();
+      }
+
+      // Luminous Falling Golden Sand Stream + Bouncing Sparkling Sand Grains in Lower Bulb!
+      if (pouring && signY === 1) {
+        const streamReach = E.outCubic(inv(T_FLIP1, T_FLIP1 + 0.22, t));
+        const pileH = 26 + pourFrac * 175;
+        const endY = lerp(0, 235 - pileH + 6, streamReach);
+
+        c.strokeStyle = '#fef08a';
+        c.lineWidth = 9;
+        c.beginPath(); c.moveTo(0, 0); c.lineTo(0, endY); c.stroke();
+        c.strokeStyle = '#f59e0b';
+        c.lineWidth = 4;
+        c.beginPath(); c.moveTo(0, 0); c.lineTo(0, endY); c.stroke();
+
+        // Sparkling cascading sand grains!
+        const dt = t - T_FLIP1;
+        for (const g of GRAINS) {
+          const age = (dt * g.spd + g.phase) % 1;
+          const gx = g.spread * Math.pow(age, 1.35) * 125;
+          const gy = lerp(12, 228 - pileH * (1 - Math.abs(g.spread) * 0.55), age) - Math.sin(age * Math.PI * 3) * 8;
+          c.fillStyle = g.bright ? '#ffffff' : '#fbbf24';
+          c.beginPath(); c.arc(gx, gy, g.r, 0, Math.PI * 2); c.fill();
+        }
+      }
+
+      // Curved Blown-Glass Specular Highlight Ribbons!
+      c.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      c.lineWidth = 13;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(-bulbHalfWidth(60) + 24, signY * 60);
+      c.quadraticCurveTo(-bulbHalfWidth(135) + 22, signY * 135, -bulbHalfWidth(200) + 26, signY * 200);
+      c.stroke();
+      c.restore();
+
+      // Crisp dark glass contour
+      traceBulbOutline(c, signY);
+      c.strokeStyle = '#1e293b';
+      c.lineWidth = 5.5;
+      c.stroke();
+    });
+
+    // Top & Bottom Turned 24K Brass End-Plates + Center Brass Waist Collar!
+    const capGrad = c.createLinearGradient(-180, 0, 180, 0);
+    capGrad.addColorStop(0, '#fef08a');
+    capGrad.addColorStop(0.5, '#f59e0b');
+    capGrad.addColorStop(1, '#b45309');
+    c.fillStyle = capGrad;
+    [-248, 226].forEach((cyCap) => {
+      c.fill(K.roundRectPath(-182, cyCap, 364, 26, 12));
+      c.strokeStyle = '#1c1917'; c.lineWidth = 4.5;
+      c.stroke(K.roundRectPath(-182, cyCap, 364, 26, 12));
+    });
+
+    // Ornate Brass Center Waist Ring
+    c.fill(K.roundRectPath(-38, -14, 76, 28, 12));
+    c.stroke(K.roundRectPath(-38, -14, 76, 28, 12));
+    c.restore();
+
+    // Left & Right Brass Gimbal Pivot Knobs
+    [-192, 192].forEach((kx) => {
+      c.fillStyle = '#fbbf24';
+      c.beginPath(); c.arc(kx, 0, 18, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = '#1c1917'; c.lineWidth = 4; c.stroke();
+    });
+
+    c.restore();
+  }
+
+  Cine.scene({
+    title: '26 · 流金水晶沙漏',
+    duration: 6,
+    fps: 30,
+    fonts: [`900 142px ${K.FONT_SANS}`, `900 32px ${K.FONT_SANS}`, `800 20px ${K.FONT_MONO}`],
+    cues: [
+      { t: 0.14, sfx: 'lever_pull', gain: 0.86, pan: 0 },
+      { t: 0.76, sfx: 'metal_latch', gain: 0.90, pan: 0 },
+      { t: 0.82, sfx: 'sand_shimmer', gain: 0.88, pan: 0 },
+      { t: 1.85, sfx: 'star_chime', gain: 0.78, pan: 0.18 },
+      { t: 3.02, sfx: 'whoosh_up', gain: 0.76, pan: 0 },
+      { t: 3.60, sfx: 'orb_land', gain: 0.84, pan: -0.25 },
+    ],
+    setup() {
+      let s = 3003;
+      const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+      GRAINS = [];
+      for (let i = 0; i < 64; i++) {
+        GRAINS.push({
+          phase: rnd(),
+          spd: 0.9 + rnd() * 0.85,
+          spread: (rnd() - 0.5) * 1.8,
+          r: 2.5 + rnd() * 3.2,
+          bright: i % 3 === 0,
+        });
+      }
+    },
+    render(t) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      const heroMoveU = E.inOutCubic(inv(2.96, 3.52, t));
+      const tyAlpha = E.outCubic(inv(3.36, 3.82, t));
+
+      // Sunlit Warm Parchment & Amber Studio
+      const bg = ctx.createRadialGradient(960, 480, 90, 960, 540, 1220);
+      bg.addColorStop(0, '#ffffff');
+      bg.addColorStop(0.58, '#fbf8f1');
+      bg.addColorStop(1, '#f3e8d0');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Decorative double brass studio frame
+      ctx.strokeStyle = '#d97706'; ctx.lineWidth = 5;
+      ctx.stroke(K.roundRectPath(46, 42, W - 92, H - 84, 30));
+      ctx.strokeStyle = 'rgba(217, 119, 6, 0.35)'; ctx.lineWidth = 2;
+      ctx.stroke(K.roundRectPath(60, 56, W - 120, H - 112, 22));
+
+      // Golden detent shockwave when 180-deg flip locks at T_FLIP1!
+      if (t >= T_FLIP1 && t < T_FLIP1 + 0.62) {
+        const u = inv(T_FLIP1, T_FLIP1 + 0.62, t);
+        ctx.strokeStyle = `rgba(245, 158, 11, ${0.85 * (1 - u)})`;
+        ctx.lineWidth = 7 * (1 - u) + 1.5;
+        ctx.beginPath();
+        ctx.arc(960, 485, 180 + E.outQuart(u) * 380, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      const hx = lerp(960, 465, heroMoveU);
+      const hy = lerp(475, 505, heroMoveU);
+      const hs = lerp(1.06, 0.90, heroMoveU);
+      drawHourglassUnit(ctx, hx, hy, hs, t);
+
+      // Callout pill during Flip & Sand Pour (0.16 -> 2.92s)
+      if (t >= 0.16 && t < 2.94) {
+        const fade = Math.min(inv(0.16, 0.30, t), 1 - inv(2.76, 2.94, t));
+        const txt = t < 1.15 ? C.flipTag : C.pourTag;
+        ctx.save();
+        ctx.globalAlpha = fade;
+        ctx.translate(960, 938);
+        ctx.font = `900 30px ${K.FONT_SANS}`;
+        const bw = ctx.measureText(txt).width + 88;
+        ctx.fillStyle = '#1c1917';
+        ctx.fill(K.roundRectPath(-bw / 2, -32, bw, 64, 32));
+        ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 3.5;
+        ctx.stroke(K.roundRectPath(-bw / 2, -32, bw, 64, 32));
+        ctx.fillStyle = '#fef08a';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(txt, 0, 2);
+        ctx.restore();
+      }
+
+      // Act 4 Hero Typography on the Right
+      if (tyAlpha > 0.01) {
+        const rx = 855;
+        const slide = (1 - E.outExpo(inv(3.36, 3.92, t))) * 68;
+        ctx.save();
+        ctx.globalAlpha = tyAlpha;
+
+        ctx.fillStyle = '#d97706';
+        ctx.fill(K.roundRectPath(rx + slide, 312, 440, 48, 24));
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `900 21px ${K.FONT_SANS}`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(C.kicker, rx + slide + 220, 337);
+
+        ctx.font = `900 142px ${K.FONT_SANS}`;
+        ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+        ctx.fillStyle = 'rgba(217, 119, 6, 0.16)';
+        ctx.fillText(C.title, rx + slide + 8, 536);
+        ctx.fillStyle = '#1c1917';
+        ctx.fillText(C.title, rx + slide, 528);
+
+        ctx.fillStyle = '#f59e0b';
+        ctx.fill(K.roundRectPath(rx + slide, 566, 730, 12, 6));
+
+        ctx.font = `800 34px ${K.FONT_SANS}`;
+        const sw = Math.min(930, ctx.measureText(C.sub).width + 88);
+        ctx.fillStyle = '#1c1917';
+        ctx.fill(K.roundRectPath(rx + slide, 622, sw, 68, 18));
+        ctx.fillStyle = '#fef08a';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(C.sub, rx + slide + sw * 0.5, 657);
+        ctx.restore();
+      }
+
+      if (!Cine.NOLABEL && C.brand) {
+        ctx.save();
+        ctx.globalAlpha = 0.55;
+        ctx.fillStyle = '#78350f';
+        ctx.font = `700 13px ${K.FONT_MONO}`;
+        K.drawTrackingText(ctx, C.brand, W - 80, H - 72, 1.5, 'right');
+        ctx.restore();
+      }
+    },
+  });
+})();
+</script>
+</body>
+</html>

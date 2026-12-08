@@ -1,0 +1,24 @@
+{
+  "id": "26",
+  "slug": "hourglass-flip",
+  "name": "流金水晶沙漏",
+  "nameEn": "24K Brass Gimbal Crystal Hourglass Flip & Gold Sand",
+  "category": "高效认知 / 读书精讲 / 时间复利",
+  "description": "胡桃木黄铜支架悬挂双球吹制水晶沙漏，百八十度清脆翻转倒置后，细密纯金流沙穿过细颈倾泻堆积成闪耀金丘。",
+  "tags": [
+    "沙漏翻转",
+    "流金倾泻",
+    "水晶球泡"
+  ],
+  "palette": [
+    "#d97706",
+    "#fde047",
+    "#38bdf8",
+    "#fbf8f1"
+  ],
+  "duration": 6,
+  "fps": 30,
+  "mb": 4,
+  "shutter": 0.5,
+  "audioProfile": "hourglass"
+}

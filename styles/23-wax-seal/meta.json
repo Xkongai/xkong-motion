@@ -1,0 +1,24 @@
+{
+  "id": "23",
+  "slug": "wax-seal",
+  "name": "火漆金印封缄",
+  "nameEn": "Molten Crimson Wax Seal & Royal Vellum Letter",
+  "category": "深度书评 / 人文商业 / 严选专栏",
+  "description": "米白羊皮纸信封折合丝带，炽红火漆熔液倾倒摊开，24K黄铜印章重压钤出立体浮雕金边火漆印，随后拆封展开烫金信笺。",
+  "tags": [
+    "熔融火漆",
+    "黄铜钤印",
+    "拆封展信"
+  ],
+  "palette": [
+    "#b91c1c",
+    "#f6f0e2",
+    "#fbbf24",
+    "#1c1917"
+  ],
+  "duration": 6,
+  "fps": 30,
+  "mb": 4,
+  "shutter": 0.5,
+  "audioProfile": "waxseal"
+}

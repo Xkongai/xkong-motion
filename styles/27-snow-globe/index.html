@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>27 · 微缩水晶雪景球 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, inv, E } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    plaque: 'BEACON IN THE STORM',
+    shakeTag: '01 · 摇动水晶球 · 漫天信息风雪',
+    beamTag: '02 · 灯塔点亮 · 金色光束穿透迷雾！',
+    kicker: 'GUIDING LIGHTHOUSE · 认知领航',
+    title: '灵感灯塔社',
+    sub: '在喧嚣的信息风雪里 · 为你照亮清晰方向',
+    brand: '',
+  });
+
+  const stage = Cine.makeStage('#f8f5ee');
+  const { ctx } = Cine.canvas2d(stage, 1);
+
+  let FLAKES = [];
+
+  function drawSnowGlobe(c, cx, cy, scale, t) {
+    // Playful vigorous shake between 0.08 -> 0.82s!
+    let tilt = 0;
+    let shakeX = 0;
+    if (t >= 0.08 && t < 0.95) {
+      const env = Math.sin(inv(0.08, 0.95, t) * Math.PI);
+      tilt = Math.sin(t * 26) * 0.24 * env;
+      shakeX = Math.cos(t * 26) * 24 * env;
+    }
+
+    const swirlEnv = t < 0.15 ? 0 : Math.min(1, inv(0.15, 0.65, t)) * (1 - 0.35 * inv(2.5, 5.8, t));
+    const beamOn = E.outCubic(inv(1.24, 1.68, t));
+
+    c.save();
+    c.translate(cx + shakeX, cy);
+    c.scale(scale, scale);
+    c.rotate(tilt);
+
+    const R = 252;
+    const globeY = -58;
+
+    // Ground shadow
+    c.fillStyle = 'rgba(30, 41, 59, 0.18)';
+    c.beginPath(); c.ellipse(0, 302, 240, 36, 0, 0, Math.PI * 2); c.fill();
+
+    // 1. Blown-Crystal Sphere Interior!
+    c.save();
+    c.beginPath(); c.arc(0, globeY, R, 0, Math.PI * 2); c.clip();
+
+    // Deep twilight-sapphire interior dome sky!
+    const sky = c.createRadialGradient(0, globeY - 60, 20, 0, globeY, R);
+    sky.addColorStop(0, beamOn > 0.2 ? '#1e3a8a' : '#1e293b');
+    sky.addColorStop(0.68, '#172554');
+    sky.addColorStop(1, '#090d16');
+    c.fillStyle = sky;
+    c.fillRect(-R, globeY - R, R * 2, R * 2);
+
+    // Back-layer 3D swirling snow & gold stardust (z < 0)!
+    for (const f of FLAKES) {
+      const ang = f.a0 + t * f.omega * (0.4 + swirlEnv * 1.8);
+      const z = Math.sin(ang);
+      if (z >= 0) continue;
+      const rad = f.rFrac * (R - 24);
+      const fx = Math.cos(ang) * rad;
+      const fy = globeY + lerp(R * 0.65, f.yTarget, swirlEnv) + Math.sin(t * 3 + f.a0) * 14;
+      c.fillStyle = f.gold ? 'rgba(253, 224, 71, 0.65)' : 'rgba(255, 255, 255, 0.55)';
+      c.beginPath(); c.arc(fx, fy, f.sz * 0.78, 0, Math.PI * 2); c.fill();
+    }
+
+    // Volumetric Rotating Golden Lighthouse Searchlight Beams!
+    if (beamOn > 0.02) {
+      const lx = 0, ly = globeY - 82;
+      const sweep = Math.sin(t * 2.4) * 0.25;
+      c.save();
+      c.globalAlpha = beamOn;
+      [-1, 1].forEach((dir) => {
+        const bg = c.createLinearGradient(lx, ly, lx + dir * 260, ly - 40);
+        bg.addColorStop(0, 'rgba(254, 240, 138, 0.92)');
+        bg.addColorStop(1, 'rgba(254, 240, 138, 0)');
+        c.fillStyle = bg;
+        c.beginPath();
+        c.moveTo(lx, ly);
+        c.lineTo(lx + dir * 280, ly - 95 + dir * sweep * 90);
+        c.lineTo(lx + dir * 280, ly + 55 + dir * sweep * 90);
+        c.closePath();
+        c.fill();
+      });
+      c.restore();
+    }
+
+    // Sculpted 3D Red-and-Ivory Striped Miniature Lighthouse on Snowy Reef!
+    const baseReefY = globeY + 125;
+    // Cobalt sea + snowy rocky island
+    c.fillStyle = '#0284c7';
+    c.fillRect(-R, baseReefY + 22, R * 2, R);
+    c.fillStyle = '#f8fafc';
+    c.beginPath();
+    c.moveTo(-135, baseReefY + 45);
+    c.quadraticCurveTo(0, baseReefY - 38, 135, baseReefY + 45);
+    c.closePath(); c.fill();
+    c.strokeStyle = '#0f172a'; c.lineWidth = 4; c.stroke();
+
+    // Tapered Lighthouse Tower (4 alternating Red & White bands with 3D cylindrical shading!)
+    const towerTop = globeY - 62;
+    const towerBot = baseReefY + 6;
+    for (let s = 0; s < 4; s++) {
+      const u0 = s / 4, u1 = (s + 1) / 4;
+      const y0 = lerp(towerTop, towerBot, u0);
+      const y1 = lerp(towerTop, towerBot, u1);
+      const w0 = lerp(24, 46, u0);
+      const w1 = lerp(24, 46, u1);
+      c.fillStyle = s % 2 === 0 ? '#ef4444' : '#ffffff';
+      c.beginPath();
+      c.moveTo(-w0, y0); c.lineTo(w0, y0); c.lineTo(w1, y1); c.lineTo(-w1, y1);
+      c.closePath();
+      c.fill();
+      c.strokeStyle = '#0f172a'; c.lineWidth = 4; c.stroke();
+    }
+
+    // Golden Lantern Room + Red Conical Cupola Roof!
+    c.fillStyle = beamOn > 0.1 ? '#fef08a' : '#94a3b8';
+    c.fillRect(-22, towerTop - 36, 44, 36);
+    c.strokeStyle = '#0f172a'; c.lineWidth = 4; c.strokeRect(-22, towerTop - 36, 44, 36);
+
+    c.fillStyle = '#dc2626';
+    c.beginPath();
+    c.moveTo(-30, towerTop - 36); c.lineTo(0, towerTop - 72); c.lineTo(30, towerTop - 36);
+    c.closePath(); c.fill(); c.stroke();
+
+    if (beamOn > 0.1) {
+      c.fillStyle = `rgba(254, 240, 138, ${0.65 * beamOn})`;
+      c.beginPath(); c.arc(0, towerTop - 18, 36, 0, Math.PI * 2); c.fill();
+    }
+
+    // Front-layer 3D swirling snow & gold pearls (z >= 0, passing IN FRONT of lighthouse!)
+    for (const f of FLAKES) {
+      const ang = f.a0 + t * f.omega * (0.4 + swirlEnv * 1.8);
+      const z = Math.sin(ang);
+      if (z < 0) continue;
+      const rad = f.rFrac * (R - 20);
+      const fx = Math.cos(ang) * rad;
+      const fy = globeY + lerp(R * 0.65, f.yTarget, swirlEnv) + Math.cos(t * 3 + f.a0) * 14;
+      c.fillStyle = f.gold ? '#fde047' : '#ffffff';
+      c.beginPath(); c.arc(fx, fy, f.sz * (1 + z * 0.35), 0, Math.PI * 2); c.fill();
+    }
+
+    // Curved Blown-Crystal Glass Specular Rim Highlights!
+    c.strokeStyle = 'rgba(255, 255, 255, 0.82)';
+    c.lineWidth = 16; c.lineCap = 'round';
+    c.beginPath(); c.arc(0, globeY, R - 24, Math.PI * 1.08, Math.PI * 1.44); c.stroke();
+    c.lineWidth = 8;
+    c.beginPath(); c.arc(0, globeY, R - 24, Math.PI * 0.12, Math.PI * 0.32); c.stroke();
+    c.restore();
+
+    // Outer glass sphere rim
+    c.strokeStyle = '#0f172a'; c.lineWidth = 6;
+    c.beginPath(); c.arc(0, globeY, R, 0, Math.PI * 2); c.stroke();
+
+    // 2. Carved Rosewood & 24K Brass Tiered Pedestal Base!
+    const bgWood = c.createLinearGradient(-210, 148, 210, 295);
+    bgWood.addColorStop(0, '#991b1b');
+    bgWood.addColorStop(0.35, '#7f1d1d');
+    bgWood.addColorStop(1, '#450a0a');
+    c.fillStyle = bgWood;
+    c.beginPath();
+    c.moveTo(-172, 152);
+    c.lineTo(172, 152);
+    c.lineTo(216, 288);
+    c.lineTo(-216, 288);
+    c.closePath();
+    c.fill();
+    c.strokeStyle = '#0f172a'; c.lineWidth = 5.5; c.lineJoin = 'round'; c.stroke();
+
+    // Brass Neck Ring & Base Foot Molding
+    const brassG = c.createLinearGradient(-220, 0, 220, 0);
+    brassG.addColorStop(0, '#fef08a');
+    brassG.addColorStop(0.5, '#f59e0b');
+    brassG.addColorStop(1, '#b45309');
+    c.fillStyle = brassG;
+    c.fill(K.roundRectPath(-186, 138, 372, 26, 12));
+    c.stroke(K.roundRectPath(-186, 138, 372, 26, 12));
+    c.fill(K.roundRectPath(-232, 276, 464, 30, 14));
+    c.stroke(K.roundRectPath(-232, 276, 464, 30, 14));
+
+    // Engraved 24K Brass Nameplate on Rosewood Base
+    c.fill(K.roundRectPath(-145, 198, 290, 44, 12));
+    c.strokeStyle = '#450a0a'; c.lineWidth = 3;
+    c.stroke(K.roundRectPath(-145, 198, 290, 44, 12));
+    c.fillStyle = '#450a0a';
+    c.font = `900 15px ${K.FONT_MONO}`;
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(C.plaque, 0, 221);
+
+    c.restore();
+  }
+
+  Cine.scene({
+    title: '27 · 微缩水晶雪景球',
+    duration: 6,
+    fps: 30,
+    fonts: [`900 142px ${K.FONT_SANS}`, `900 32px ${K.FONT_SANS}`, `800 20px ${K.FONT_MONO}`],
+    cues: [
+      { t: 0.12, sfx: 'glass_roll', gain: 0.86, pan: 0 },
+      { t: 0.45, sfx: 'sand_shimmer', gain: 0.84, pan: 0 },
+      { t: 1.26, sfx: 'harmonic_lock', gain: 0.92, pan: 0 },
+      { t: 1.34, sfx: 'star_chime', gain: 0.86, pan: 0.15 },
+      { t: 3.02, sfx: 'whoosh_up', gain: 0.76, pan: 0 },
+      { t: 3.60, sfx: 'orb_land', gain: 0.84, pan: -0.25 },
+    ],
+    setup() {
+      let s = 3209;
+      const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+      FLAKES = [];
+      for (let i = 0; i < 130; i++) {
+        FLAKES.push({
+          a0: rnd() * Math.PI * 2,
+          omega: 1.4 + rnd() * 2.2,
+          rFrac: 0.15 + Math.pow(rnd(), 0.65) * 0.82,
+          yTarget: (rnd() - 0.52) * 390,
+          sz: 3.2 + rnd() * 4.6,
+          gold: i % 3 === 0,
+        });
+      }
+    },
+    render(t) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      const heroMoveU = E.inOutCubic(inv(2.96, 3.52, t));
+      const tyAlpha = E.outCubic(inv(3.36, 3.82, t));
+
+      const bg = ctx.createRadialGradient(960, 480, 90, 960, 540, 1220);
+      bg.addColorStop(0, '#ffffff');
+      bg.addColorStop(0.58, '#f8f5ee');
+      bg.addColorStop(1, '#e2e8f0');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.strokeStyle = '#1e3a8a'; ctx.lineWidth = 5;
+      ctx.stroke(K.roundRectPath(46, 42, W - 92, H - 84, 30));
+
+      const gx = lerp(960, 465, heroMoveU);
+      const gy = lerp(510, 525, heroMoveU);
+      const gs = lerp(1.06, 0.92, heroMoveU);
+      drawSnowGlobe(ctx, gx, gy, gs, t);
+
+      if (t >= 0.14 && t < 2.92) {
+        const fade = Math.min(inv(0.14, 0.28, t), 1 - inv(2.75, 2.92, t));
+        const txt = t < 1.24 ? C.shakeTag : C.beamTag;
+        ctx.save();
+        ctx.globalAlpha = fade;
+        ctx.translate(960, 946);
+        ctx.font = `900 30px ${K.FONT_SANS}`;
+        const bw = ctx.measureText(txt).width + 88;
+        ctx.fillStyle = '#0f172a';
+        ctx.fill(K.roundRectPath(-bw / 2, -32, bw, 64, 32));
+        ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 3.5;
+        ctx.stroke(K.roundRectPath(-bw / 2, -32, bw, 64, 32));
+        ctx.fillStyle = '#fef08a';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(txt, 0, 2);
+        ctx.restore();
+      }
+
+      if (tyAlpha > 0.01) {
+        const rx = 860;
+        const slide = (1 - E.outExpo(inv(3.36, 3.92, t))) * 68;
+        ctx.save();
+        ctx.globalAlpha = tyAlpha;
+
+        ctx.fillStyle = '#ef4444';
+        ctx.fill(K.roundRectPath(rx + slide, 312, 430, 48, 24));
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `900 21px ${K.FONT_SANS}`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(C.kicker, rx + slide + 215, 337);
+
+        ctx.font = `900 142px ${K.FONT_SANS}`;
+        ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+        ctx.fillStyle = 'rgba(30, 58, 138, 0.14)';
+        ctx.fillText(C.title, rx + slide + 8, 536);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillText(C.title, rx + slide, 528);
+
+        ['#ef4444', '#fbbf24', '#1e3a8a'].forEach((col, i) => {
+          ctx.fillStyle = col;
+          ctx.fill(K.roundRectPath(rx + slide + i * 246, 566, 228, 13, 6));
+        });
+
+        ctx.font = `800 34px ${K.FONT_SANS}`;
+        const sw = Math.min(930, ctx.measureText(C.sub).width + 88);
+        ctx.fillStyle = '#1e3a8a';
+        ctx.fill(K.roundRectPath(rx + slide, 622, sw, 68, 18));
+        ctx.fillStyle = '#fef08a';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(C.sub, rx + slide + sw * 0.5, 657);
+        ctx.restore();
+      }
+
+      if (!Cine.NOLABEL && C.brand) {
+        ctx.save();
+        ctx.globalAlpha = 0.55;
+        ctx.fillStyle = '#1e3a8a';
+        ctx.font = `700 13px ${K.FONT_MONO}`;
+        K.drawTrackingText(ctx, C.brand, W - 80, H - 72, 1.5, 'right');
+        ctx.restore();
+      }
+    },
+  });
+})();
+</script>
+</body>
+</html>

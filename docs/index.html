@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>xkong-motion · 30 种纯代码动态视频风格画廊</title>
+  <style>
+    :root {
+      --bg: #07090f;
+      --surface: #0f1421;
+      --surface-2: #161d2f;
+      --border: rgba(255, 255, 255, 0.10);
+      --border-hi: rgba(74, 222, 128, 0.48);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #4ade80;
+      --accent-2: #38bdf8;
+      --gold: #fbbf24;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background:
+        radial-gradient(ellipse 80% 45% at 50% -8%, rgba(56, 189, 248, 0.14), transparent 60%),
+        radial-gradient(ellipse 55% 40% at 15% 12%, rgba(74, 222, 128, 0.08), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1280px; margin: 0 auto; padding: 48px 24px 72px; }
+    header { text-align: center; margin-bottom: 36px; }
+    .eyebrow {
+      display: inline-block; padding: 5px 14px; border-radius: 999px;
+      border: 1px solid rgba(74, 222, 128, 0.35); background: rgba(74, 222, 128, 0.08);
+      color: var(--accent); font-size: 12px; font-weight: 700; letter-spacing: 2px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin-bottom: 16px;
+    }
+    h1 { font-size: clamp(2rem, 4vw, 3.2rem); font-weight: 900; letter-spacing: -0.02em; }
+    .lead { color: var(--muted); font-size: 16px; max-width: 680px; margin: 12px auto 22px; }
+    .install-box {
+      display: inline-flex; align-items: center; gap: 12px;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+      padding: 10px 14px 10px 18px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13.5px;
+      max-width: 100%; overflow-x: auto;
+    }
+    .install-box code { color: #e2e8f0; white-space: nowrap; }
+    .btn {
+      cursor: pointer; border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+      border-radius: 8px; padding: 6px 12px; font-size: 12.5px; font-weight: 600; transition: all 0.16s ease;
+    }
+    .btn:hover { border-color: var(--border-hi); color: var(--accent); }
+    .btn-primary { background: rgba(74, 222, 128, 0.14); border-color: rgba(74, 222, 128, 0.45); color: var(--accent); }
+    .btn-primary:hover { background: rgba(74, 222, 128, 0.24); }
+    .controls {
+      display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+      margin: 28px 0 22px; padding: 14px 16px;
+      background: rgba(15, 20, 33, 0.78); border: 1px solid var(--border); border-radius: 14px;
+      backdrop-filter: blur(10px); position: sticky; top: 12px; z-index: 20;
+    }
+    .search {
+      flex: 1 1 240px; min-width: 200px;
+      background: var(--bg); border: 1px solid var(--border); border-radius: 9px;
+      padding: 9px 14px; color: var(--text); font-size: 14px; outline: none;
+    }
+    .search:focus { border-color: var(--border-hi); }
+    .pills { display: flex; flex-wrap: wrap; gap: 7px; }
+    .pill {
+      cursor: pointer; border: 1px solid var(--border); background: transparent; color: var(--muted);
+      padding: 6px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600; transition: all 0.15s;
+    }
+    .pill:hover { color: var(--text); border-color: rgba(255,255,255,0.28); }
+    .pill.active { background: rgba(74, 222, 128, 0.15); border-color: var(--accent); color: var(--accent); }
+    .meta-bar { font-size: 13px; color: var(--muted); margin-bottom: 16px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 20px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+      overflow: hidden; display: flex; flex-direction: column; transition: transform 0.18s ease, border-color 0.18s ease;
+    }
+    .card:hover { transform: translateY(-3px); border-color: rgba(255,255,255,0.24); }
+    .thumb { position: relative; aspect-ratio: 16/9; background: #020306; overflow: hidden; cursor: zoom-in; }
+    .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.25s ease; }
+    .card:hover .thumb img { transform: scale(1.02); }
+    .tag-id {
+      position: absolute; top: 10px; left: 10px;
+      background: rgba(7, 9, 15, 0.85); color: var(--accent);
+      border: 1px solid rgba(74, 222, 128, 0.42);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 800;
+      padding: 3px 9px; border-radius: 999px;
+    }
+    .tag-meta {
+      position: absolute; top: 10px; right: 10px;
+      background: rgba(7, 9, 15, 0.78); color: #e2e8f0; border: 1px solid rgba(255,255,255,0.16);
+      font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 999px;
+    }
+    .tag-gif {
+      position: absolute; bottom: 10px; left: 10px;
+      background: rgba(251, 191, 36, 0.92); color: #0b0d12;
+      font-size: 10.5px; font-weight: 800; padding: 2px 7px; border-radius: 6px;
+    }
+    .body { padding: 15px 16px 16px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+    .title-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .name { font-size: 18px; font-weight: 800; }
+    .slug { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: #64748b; }
+    .cat { font-size: 12.5px; color: var(--accent-2); font-weight: 600; }
+    .desc { font-size: 13px; color: var(--muted); line-height: 1.5; }
+    .foot { margin-top: auto; padding-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .swatches { display: flex; gap: 6px; }
+    .dot { width: 13px; height: 13px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.3); }
+    .actions { display: flex; gap: 6px; }
+    .modal {
+      position: fixed; inset: 0; background: rgba(4, 6, 12, 0.88); backdrop-filter: blur(8px);
+      display: none; align-items: center; justify-content: center; padding: 24px; z-index: 100;
+    }
+    .modal.open { display: flex; }
+    .modal-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 18px;
+      max-width: 920px; width: 100%; overflow: hidden; box-shadow: 0 32px 80px rgba(0,0,0,0.65);
+    }
+    .modal-card img { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; background: #000; }
+    .modal-body { padding: 18px 22px 22px; }
+    .prompt-pre {
+      margin-top: 10px; padding: 12px 14px; border-radius: 10px; background: var(--bg);
+      border: 1px solid var(--border); color: #e2e8f0; font-size: 13px; white-space: pre-wrap;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    footer {
+      margin-top: 56px; padding-top: 28px; border-top: 1px solid var(--border);
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;
+      color: var(--muted); font-size: 13px;
+    }
+    .author-pill { display: flex; align-items: center; gap: 12px; }
+    .author-pill img.av { width: 40px; height: 40px; border-radius: 50%; border: 1.5px solid rgba(251,191,36,0.55); }
+    .author-pill img.lg { height: 22px; }
+    .toast {
+      position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(20px);
+      background: #10b981; color: #04110b; font-weight: 800; font-size: 13px;
+      padding: 9px 18px; border-radius: 999px; opacity: 0; pointer-events: none; transition: all 0.2s ease; z-index: 200;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="eyebrow">XKONG-MOTION · PURE-CODE MOTION SKILL · MIT</div>
+      <h1>30 种纯代码动态视频风格画廊</h1>
+      <p class="lead">零视频素材 · 零版权音乐 · 零 Python / 零 Remotion · 100% 本地离线渲染 · 导出视频默认零水印。点击任意卡片查看大图并一键复制 Skill 调用提示词。</p>
+      <div class="install-box">
+        <code id="installCmd">npx skills@latest add Xkongai/xkong-motion</code>
+        <button class="btn btn-primary" onclick="copyText(document.getElementById('installCmd').textContent, '已复制安装命令')">复制</button>
+      </div>
+    </header>
+
+    <div class="controls">
+      <input id="search" class="search" type="search" placeholder="搜索代号、名称、赛道或技术关键词（如 波普 / 水墨 / 02 / WebGL2）..." />
+      <div class="pills" id="filters">
+        <button class="pill active" data-filter="all">全部 (30)</button>
+        <button class="pill" data-filter="6">6s 片头 (19)</button>
+        <button class="pill" data-filter="10">10s 展示 (11)</button>
+        <button class="pill" data-filter="dark">深底 (11)</button>
+        <button class="pill" data-filter="light">浅底 (19)</button>
+        <button class="pill" data-filter="webgl">WebGL2 (7)</button>
+        <button class="pill" data-filter="gif">含动图 (6)</button>
+      </div>
+    </div>
+
+    <div class="meta-bar">
+      <span id="countText">正在显示 30 / 30 种风格</span>
+      <span>提示：01–06 号鼠标悬停或点击即可查看循环动图（无水印）</span>
+    </div>
+
+    <main class="grid" id="grid"></main>
+
+    <footer>
+      <div class="author-pill">
+        <img class="av" src="author/avatar.png" alt="小孔的Ai奇异点" />
+        <img class="lg" src="author/logo-light.png" alt="小孔的Ai奇异点" />
+        <span>MIT Open Source · 生成视频默认零水印</span>
+      </div>
+      <div>xkong-motion v1.0.0</div>
+    </footer>
+  </div>
+
+  <div class="modal" id="modal" onclick="if(event.target===this)closeModal()">
+    <div class="modal-card">
+      <img id="mImg" src="" alt="" />
+      <div class="modal-body">
+        <div class="title-row">
+          <h2 id="mTitle" style="font-size:22px;font-weight:900;"></h2>
+          <button class="btn" onclick="closeModal()">关闭 (Esc)</button>
+        </div>
+        <p id="mMeta" style="font-size:13px;color:var(--accent-2);margin-top:4px;"></p>
+        <p id="mDesc" style="font-size:14px;color:var(--muted);margin-top:6px;"></p>
+        <pre id="mPrompt" class="prompt-pre"></pre>
+        <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-primary" id="mCopyPrompt">复制 Skill 提示词</button>
+          <button class="btn" id="mCopyCli">复制 CLI 命令</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const GIF_IDS = new Set(["01","02","03","04","05","06"]);
+    const FALLBACK = [{"id":"01","slug":"candy-3d","name":"糖果彩玻多米诺","nameEn":"Candy 3D Domino Caustics","category":"品牌电商 / 3C 美学","theme":"light","duration":10,"fps":30,"mb":3,"audioProfile":"candy","renderEngine":"WebGL2 + Canvas 2D","tech":"无缝抛物滑槽 + 24K金球耦合刚体倾倒 + 彩虹焦散","description":"24K 金球顺流槽滚落撞击彩玻骨牌，六块连续物理耦合倾倒并敲响金砧，地面折射彩虹焦散。","status":"ready","palette":["#cfa0ad","#5ec2b0","#f4897b","#f0c257"],"cfgKeys":["kicker","title","sub","brand"]},{"id":"02","slug":"pop-comic","name":"波普网点分镜","nameEn":"Pop-Art Halftone Multi-Panel Comic & Page Curl","category":"热点盘点 / 知识拆解 / 节奏混剪","theme":"dark","duration":6,"fps":30,"mb":4,"audioProfile":"comic","renderEngine":"Canvas 2D","tech":"苯戴网点 + 斜切四格分镜 + 几何三维卷角翻页转场","description":"红黄蓝三原色苯戴网点与速度线齐发，四格斜切分镜逐一拍入画面，黄金爆发页随后掀起三维卷角页转场收尾。","status":"ready","palette":["#e8222c","#ffd600","#005cd2","#faf4e4"],"cfgKeys":["boomText","splashBanner","pA_tag","pA_num","pA_title","pA_bub","pB_tag","pB_num","pB_title","pB_bub","pC_tag","pC_num","pC_title","pC_bub","pD_tag","pD_num","pD_title","pD_bub","wowText","goldKicker","goldHeadline","goldBubble","title","sub","brand"]},{"id":"03","slug":"world-hopper","name":"弹跳万象穿梭","nameEn":"Newtonian Sphere Radial 4-World Hopper","category":"综合盘点 / 创意混剪 / 频道总片头","theme":"light","duration":6,"fps":30,"mb":4,"audioProfile":"hopper","renderEngine":"Canvas 2D","tech":"重力抛物弹跳 + 触地径向冲击波换界 + 四重轨道环","description":"流光棱镜球沿地面连续四次重力弹跳，每次触地激起圆形冲击波瞬间切换翡翠生态、赤陶拱廊、赛博隧道与鎏金殿堂四重世界。","status":"ready","palette":["#10b981","#ea580c","#06b6d4","#f59e0b"],"cfgKeys":["hudL","w1Idx","w1Title","w1Sub","w2Idx","w2Title","w2Sub","w3Idx","w3Title","w3Sub","w4Idx","w4Title","w4Sub","kicker","title","sub","brand"]},{"id":"04","slug":"camera-shutter","name":"光学快门定格","nameEn":"8-Blade Mechanical Iris & 35mm Film Lightbox","category":"视觉摄影 / 电影解说 / 纪实美学","theme":"light","duration":6,"fps":30,"mb":4,"audioProfile":"shuttercam","renderEngine":"Canvas 2D","tech":"八叶片机械光圈旋开 + 取景器自动合焦三连拍 + 35mm透光观片台","description":"银铬电影镜头八叶片机械光圈旋开，光学取景器自动合焦连拍三幕高饱和光影瞬间，拉远定格于35毫米胶片透光观片台。","status":"ready","palette":["#10b981","#f59e0b","#2563eb","#f7f4ec"],"cfgKeys":["lensSpec","s1Focal","s1Title","s2Focal","s2Title","s3Focal","s3Title","filmEdge","lightboxTag","kicker","title","sub","brand"]},{"id":"05","slug":"rubiks-solve","name":"三阶魔方归位","nameEn":"3D Speedcube 3-Slice Twist & Six-Face Solve","category":"破局思维 / 商业复盘 / 高效方法论","theme":"dark","duration":6,"fps":30,"mb":4,"audioProfile":"jackpot","renderEngine":"Canvas 2D","tech":"二十七块黑底三维魔方 + 三次90度切片旋拧 + 六面归位金芯辉光","description":"打乱的二十七块黑底三阶立体魔方悬浮旋转，顶层、右翼、正面连续三次九十度清脆旋切咬合，瞬间六面同色归位定格。","status":"ready","palette":["#1e293b","#ef4444","#2563eb","#facc15"],"cfgKeys":["hudTop","m1","m2","m3","kicker","title","sub","brand"]},{"id":"06","slug":"ink-scroll","name":"宣纸水墨山河长卷","nameEn":"Xuan Paper Ink Wash Scroll","category":"国学 / 历史 / 人文长片","theme":"light","duration":10,"fps":30,"mb":4,"audioProfile":"ink","renderEngine":"WebGL2 + Canvas 2D","tech":"程序宣纸肌理 + 传统皴法","description":"熟宣毛细洇墨扩散出五重远近山峦，带披麻皴、斧劈皴、孤松、渔舟与朱砂篆印。","status":"ready","palette":["#f4efe4","#1b1917","#6b7075","#c5372b"],"cfgKeys":["title","sub","seal","brand"]},{"id":"07","slug":"liquid-chrome","name":"高速摄影液态铬金","nameEn":"Bullet-Time Liquid Chrome","category":"商业财经 / 科技发布会","theme":"dark","duration":10,"fps":30,"mb":6,"audioProfile":"chrome","renderEngine":"WebGL2 + Canvas 2D","tech":"Float16 HDR 光追反射 + 景深","description":"1000fps 子弹时间皇冠水花定格，黑旗负补光对比下液态铬金与 24K 黄金熔聚成核。","status":"ready","palette":["#05050a","#e5e7eb","#fbbf24","#7c3aed"],"cfgKeys":["code","title","sub","tag","brand"]},{"id":"08","slug":"collage-desk","name":"手作撕纸拼贴桌面","nameEn":"Tactile Collage Desk","category":"热点观点 / 创意混剪","theme":"dark","duration":10,"fps":30,"mb":2,"audioProfile":"collage","renderEngine":"WebGL2 + Canvas 2D","tech":"2.5D 高度场投影 + 夕阳窗影","description":"12fps 定格牛皮纸桌面拼贴：撕纸白边纤维、半调网点卡片、反光胶带与夕阳树影摇曳。","status":"ready","palette":["#a88258","#f3ede0","#d93829","#1e3a5f"],"cfgKeys":["kicker","title","sub","stamp","tapeText","brand"]},{"id":"09","slug":"neural-lidar","name":"三维点云扫描","nameEn":"LiDAR Optical Point Cloud","category":"科技前沿 / 论文可视化","theme":"dark","duration":10,"fps":30,"mb":3,"audioProfile":"lidar","renderEngine":"WebGL2 + Canvas 2D","tech":"WebGL2 Float16 HDR + 光圈 CoC 散景","description":"千颗微光粒子随扫频脉冲跃迁汇聚，在暗场浅景深下筑起立体的全息拓扑结构。","status":"ready","palette":["#040812","#00f5d4","#fbbf24","#38bdf8"],"cfgKeys":["kicker","title","sub","brand"]},{"id":"10","slug":"clay-theater","name":"手捏彩泥定格剧场","nameEn":"12fps Claymation Diorama","category":"趣味科普 / 寓言故事","theme":"dark","duration":10,"fps":30,"mb":1,"audioProfile":"clay","renderEngine":"WebGL2 + Canvas 2D","tech":"12fps 逐格定格 + 木台三丘黏土剧场","description":"十二格定格微缩木台：软泥三丘、麻绳悬云月、暖窗小屋与提灯小人夜行。","status":"ready","palette":["#e6d5bf","#c2452d","#3d7359","#f5b229"],"cfgKeys":["kicker","title","sub","brand"]},{"id":"11","slug":"swiss-kinetic","name":"瑞士国际排印","nameEn":"Swiss International Kinetic","category":"平面设计 / 观点输出","theme":"light","duration":10,"fps":30,"mb":3,"audioProfile":"swiss","renderEngine":"Canvas 2D","tech":"120 BPM 四幕反色律动 + 包豪斯网格","description":"米白棉纸、信号红圆靶与纯黑构成主义斜线四幕切换，百二十拍极简卡点出词。","status":"ready","palette":["#f2efe9","#e53935","#121212","#d97706"],"cfgKeys":["kicker","gridMeta","word1","word2","word3","title","sub","brand"]},{"id":"12","slug":"globe-network","name":"三维地球全球飞线","nameEn":"3D Global Network Arcs","category":"跨境出海 / 宏观商业叙事","theme":"dark","duration":10,"fps":30,"mb":3,"audioProfile":"globe","renderEngine":"WebGL2 + Canvas 2D","tech":"1:1 透视锁定球体 + 地平线遮挡 + 大圆航线飞线","description":"严格透视对齐的三维点阵地球，跨洲大圆航线飞越地平线与金色枢纽雷达波，呈现全球协同网络。","status":"ready","palette":["#020614","#38bdf8","#fbbf24","#0ea5e9"],"cfgKeys":["kicker","title","sub","brand"]},{"id":"13","slug":"isometric-city","name":"正交等轴测动态筑城","nameEn":"Isometric Dynamic City Builder","category":"商业模式 / 城市与供应链科普","theme":"light","duration":10,"fps":30,"mb":2,"audioProfile":"isometric","renderEngine":"Canvas 2D","tech":"钢架立柱 + 逐层砌墙封顶 + 塔吊与高架轻轨","description":"晴空沙盘上钢柱拔起、逐层砌墙封顶、塔吊旋转吊装，随即高架轻轨与智慧车流穿行全城。","status":"ready","palette":["#e6eef8","#0284c7","#f59e0b","#10b981"],"cfgKeys":["kicker","title","sub","brand"]},{"id":"14","slug":"editorial-data","name":"多维财经报刊数据画报","nameEn":"Editorial Financial Broadsheet","category":"宏观经济 / 行业研报深度解析","theme":"light","duration":10,"fps":30,"mb":2,"audioProfile":"editorial","renderEngine":"Canvas 2D","tech":"三镜头报刊运镜 + 1.75x 光学放大镜 + 动态排位竞速","description":"多镜头金融报刊分栏联动，K线生长配合光学放大镜局部追踪、堆叠对比柱图、圆环与动态条形竞速。","status":"ready","palette":["#efe8da","#0f766e","#18181b","#eab308"],"cfgKeys":["kicker","title","sub","paperHead","paperVol","brand"]},{"id":"15","slug":"fourier-chalkboard","name":"渐进傅里叶谐波黑板","nameEn":"Fourier Epicycle Chalkboard","category":"硬核科普 / 数学与算法可视化","theme":"dark","duration":10,"fps":30,"mb":3,"audioProfile":"fourier","renderEngine":"Canvas 2D","tech":"1→15阶渐进本轮合成 + 水平投影 + 四通道分频示波","description":"从一阶圆环逐步解锁到十五阶精密几何轨迹，矢端粉尘粒子带动右侧总波与四条分频示波器同步推演。","status":"ready","palette":["#071712","#facc15","#38bdf8","#f472b6"],"cfgKeys":["kicker","title","sub","brand"]},{"id":"16","slug":"live-code","name":"代码自绘跃迁","nameEn":"Split-Studio Live Code & Portal Dive","category":"AI 编程 / 开发工具 / 技术科普","theme":"light","duration":6,"fps":30,"mb":3,"audioProfile":"livecode","renderEngine":"Canvas 2D","tech":"双栏工程台实时自绘 + 深钴蓝冲击波 + 穿球转场","description":"双栏工程台左侧流式写码、右侧实时渲染星环金球，深钴蓝冲击波反转全局后金球跨窗弹跳压弯代码，直穿球心跃入工程海报。","status":"ready","palette":["#153470","#f59e0b","#38bdf8","#f6f2e8"],"cfgKeys":["fileName","commentLine","stageBadge","hit1","hit2","hit3","kicker","title","sub","statusDone","brand"]},{"id":"17","slug":"odometer-hook","name":"极速滚轮悬念","nameEn":"Chronometer Odometer & Crimson Suspense Card","category":"深度复盘 / 知识科普 / 数据实证","theme":"dark","duration":6,"fps":30,"mb":3,"audioProfile":"odometer","renderEngine":"Canvas 2D","tech":"巨幅运动模糊滚轮 + 红底悬念卡片 + 问号化球","description":"象牙白与信号红工业计数器高速飞转定格九千八百四十次，色散变焦切入高反差红底悬念卡片，问号圆点化作金球跃入实证画报。","status":"ready","palette":["#dc2626","#f5f0e4","#fbbf24","#14151a"],"cfgKeys":["pillTop","leadText","targetNum","stampText","noteText","qTag","question","kicker","title","sub","brand"]},{"id":"18","slug":"shatter-glass","name":"内侧敲屏破壁","nameEn":"Frosted Barrier Knock & 3D Sunburst Shatter","category":"高燃破题 / 视觉冲击 / 观点反转","theme":"light","duration":6,"fps":30,"mb":4,"audioProfile":"shatter","renderEngine":"Canvas 2D","tech":"磨砂封印熔金裂纹 + 80块三维透视碎屏 + 骄阳海报","description":"深蓝磨砂封印屏后透出炽金极光，重锤三次撞击迸发熔金裂纹，八十块真实三维碎片迎面炸飞，揭晓高饱和骄阳主视觉。","status":"ready","palette":["#ffd600","#ef233c","#111c3a","#faf5e8"],"cfgKeys":["sealBadge","hit1","hit2","hit3","line1","line2","kicker","title","sub","brand"]},{"id":"19","slug":"foil-reveal","name":"流光礼盒揭秘","nameEn":"Royal Violet Foil Pack & Triptych Holo Reveal","category":"热点盘点 / 课程发布 / 高光揭晓","theme":"dark","duration":6,"fps":30,"mb":3,"audioProfile":"foil","renderEngine":"Canvas 2D","tech":"红金礼盒激光裁封 + 三联全息阵列 + 180度彩虹翻卡","description":"皇家紫丝绒舞台上红金礼盒激光裁封，青紫双卡分列左右组成三联阵列，居中金卡一百八十度全息翻转跃入典藏纹章。","status":"ready","palette":["#3b0764","#fbbf24","#f72585","#00bbf9"],"cfgKeys":["packEn","packTitle","packSub","callout1","callout2","c3Num","c3Title","c3Sub","c3Stat","c2Num","c2Title","c2Sub","c2Stat","c1Num","c1Title","c1Sub","c1Stat","kicker","title","sub","brand"]},{"id":"20","slug":"split-flap","name":"机械翻牌巨幕","nameEn":"Vintage Brass & Ivory Solari Departure Board","category":"榜单发布 / 商业周刊 / 趋势启航","theme":"dark","duration":6,"fps":30,"mb":3,"audioProfile":"splitflap","renderEngine":"Canvas 2D","tech":"多色机械翻页字符格 + 黄铜航站框 + 对角波浪转场","description":"香槟黄铜航站楼框架内红蓝绿金四色航线牌与米白字符格清脆跳动，对角翻页波浪一次翻出焦糖金航站楼海报。","status":"ready","palette":["#ffb703","#e63946","#f4efe4","#1b1e26"],"cfgKeys":["topBarL","topBarR","header","r4","s4","r3","s3","r2","s2","r1","s1","footer","kicker","title","sub","brand"]},{"id":"21","slug":"bauhaus-countdown","name":"包豪斯原色卡点","nameEn":"Bauhaus Primary-Color Geometric Wipe Countdown","category":"平面设计 / 节奏盘点 / 知识科普","theme":"light","duration":6,"fps":30,"mb":4,"audioProfile":"bauhaus","renderEngine":"Canvas 2D","tech":"红黄蓝原色构成 + 四重几何快门转场 + 骄阳皇冠","description":"红黄蓝三原色与米白棉纸粗黑描边碰撞，圆虹膜、百叶窗、斜切面与双开快门四重几何转场极速倒数，定格先锋构成海报。","status":"ready","palette":["#ffd400","#e62429","#0052cc","#fbf6e8"],"cfgKeys":["b4Title","b4Sub","b3Title","b3Sub","b2Title","b2Sub","b1Kicker","b1Title","b1Sub","title","sub","brand"]},{"id":"22","slug":"vinyl-turntable","name":"黑胶唱机声浪","nameEn":"Hi-Fi Turntable Needle-Drop & Groove Spectrum","category":"音乐播客 / 情感电台 / 深度长谈","theme":"light","duration":6,"fps":30,"mb":4,"audioProfile":"vinyl","renderEngine":"Canvas 2D","tech":"拉丝铝唱盘起转 + S型金属唱臂落针 + 64道环形频谱与VU表","description":"拉丝香槟铝与胡桃木黑胶唱机高速起转，S型金属唱臂精准落针激起六十四道环形频谱声浪与暖黄VU表摆动，定格声学展台。","status":"ready","palette":["#ff4d00","#e5dfd3","#fbbf24","#18181b"],"cfgKeys":["deckModel","rpmTag","labelTop","labelSub","dropBadge","hookLine1","hookLine2","kicker","title","sub","brand"]},{"id":"23","slug":"wax-seal","name":"火漆金印封缄","nameEn":"Molten Crimson Wax Seal & Royal Vellum Letter","category":"深度书评 / 人文商业 / 严选专栏","theme":"light","duration":6,"fps":30,"mb":4,"audioProfile":"waxseal","renderEngine":"Canvas 2D","tech":"四折羊皮纸信封 + 熔融火漆倾倒 + 24K黄铜印章浮雕钤印","description":"米白羊皮纸信封折合丝带，炽红火漆熔液倾倒摊开，24K黄铜印章重压钤出立体浮雕金边火漆印，随后拆封展开烫金信笺。","status":"ready","palette":["#b91c1c","#f6f0e2","#fbbf24","#1c1917"],"cfgKeys":["envCorner","waxMotif","stampCallout","kicker","title","sub","brand"]},{"id":"24","slug":"gashapon-pop","name":"复古玻璃扭蛋机","nameEn":"Retro Coral-Chrome Gashapon Dome & 3D Capsule Pop","category":"创意盲盒 / 好物开箱 / 新鲜干货","theme":"light","duration":6,"fps":30,"mb":4,"audioProfile":"gashapon","renderEngine":"Canvas 2D","tech":"玻璃球罩14颗双色扭蛋 + 镀铬旋钮拧动 + 纯金扭蛋三维破壳","description":"珊瑚红镀铬扭蛋机玻璃球罩内十四颗双色扭蛋翻滚，金属旋钮两度卡顿拧动吐出纯金水晶扭蛋，弹跳破壳迸发皇冠金光。","status":"ready","palette":["#ef4444","#fbbf24","#38bdf8","#fff7ed"],"cfgKeys":["plateText","badgeWord","popTag","kicker","title","sub","brand"]},{"id":"25","slug":"newtons-cradle","name":"镜面金钢牛顿摆","nameEn":"5-Sphere Mirror Chrome & 24K Gold Newton's Cradle","category":"商业推演 / 蝴蝶效应 / 逻辑分析","theme":"light","duration":6,"fps":30,"mb":4,"audioProfile":"cradle","renderEngine":"Canvas 2D","tech":"五球双线悬挂精准相切摆动 + 镜面天际反射 + 碰撞金光脉冲传导","description":"胡桃木底座双拱钢架悬挂四颗镜面铬球与一颗纯金球，左球下摆精准相切撞击，金光脉冲瞬间贯穿中轴弹射金球高高扬起。","status":"ready","palette":["#1e3a8a","#fbbf24","#94a3b8","#f8f5ee"],"cfgKeys":["labTag","hit1","hit2","hit3","kicker","title","sub","brand"]},{"id":"26","slug":"hourglass-flip","name":"流金水晶沙漏","nameEn":"24K Brass Gimbal Crystal Hourglass Flip & Gold Sand","category":"高效认知 / 读书精讲 / 时间复利","theme":"light","duration":6,"fps":30,"mb":4,"audioProfile":"hourglass","renderEngine":"Canvas 2D","tech":"黄铜云台180度翻转 + 吹制双球水晶折射 + 纯金流沙堆积","description":"胡桃木黄铜支架悬挂双球吹制水晶沙漏，百八十度清脆翻转倒置后，细密纯金流沙穿过细颈倾泻堆积成闪耀金丘。","status":"ready","palette":["#d97706","#fde047","#38bdf8","#fbf8f1"],"cfgKeys":["plinthTag","flipTag","pourTag","kicker","title","sub","brand"]},{"id":"27","slug":"snow-globe","name":"微缩水晶雪景球","nameEn":"3D Crystal Lighthouse Snow Globe Shake & Gold Vortex","category":"认知领航 / 深度人文 / 情感洞察","theme":"light","duration":6,"fps":30,"mb":4,"audioProfile":"snowglobe","renderEngine":"Canvas 2D","tech":"球体摇晃惯性 + 130颗流金雪珠三维螺旋景深 + 微缩灯塔扫光","description":"红木铜座吹制水晶球内矗立红白微缩灯塔，球体摇晃激起百余颗流金雪珠三维螺旋飞舞，灯塔亮起金色光束穿透风雪。","status":"ready","palette":["#1e3a8a","#ef4444","#fde047","#faf6ee"],"cfgKeys":["plaque","shakeTag","beamTag","kicker","title","sub","brand"]},{"id":"28","slug":"balance-scale","name":"皇家黄铜双盘天平","nameEn":"24K Brass Apothecary Beam Scale & 3D Diamond Equilibrium","category":"价值判断 / 商业决策 / 深度对比","theme":"light","duration":6,"fps":30,"mb":4,"audioProfile":"scale","renderEngine":"Canvas 2D","tech":"铅垂悬挂双铜盘 + 黑铁砝码压低横梁 + 切面钻石逆转归零","description":"红木底座24K黄铜双盘天平左盘落入三块沉重黑铁砝码压低横梁，右盘降下一颗璀璨切面蓝金钻石逆转翘起并稳稳归零。","status":"ready","palette":["#d97706","#06b6d4","#047857","#f6f8f5"],"cfgKeys":["basePlate","heavyTag","gemTag","kicker","title","sub","brand"]},{"id":"29","slug":"wood-metronome","name":"胡桃木机械节拍器","nameEn":"3D Pyramid Walnut & Brass Metronome 120BPM Acoustic Pulse","category":"剪辑节奏 / 叙事卡点 / 视听美学","theme":"light","duration":6,"fps":30,"mb":4,"audioProfile":"metronome","renderEngine":"Canvas 2D","tech":"三维锥形胡桃木琴箱 + 24K金游码滑锁 + 120BPM往复声波光弧","description":"立体锥形胡桃木机械节拍器金质游码滑锁至120拍，镀铬摆杆左右清脆往复摆动，每次到顶激起彩色声波光弧。","status":"ready","palette":["#92400e","#f59e0b","#ef4444","#fbf7ef"],"cfgKeys":["brandPlate","setTag","beatTag","kicker","title","sub","brand"]},{"id":"30","slug":"archery-target","name":"黄金箭羽三连贯靶","nameEn":"3D Straw-Gold Tripod Target & 3-Arrow Bullseye Split","category":"精准定位 / 目标拆解 / 实战干货","theme":"light","duration":6,"fps":30,"mb":4,"audioProfile":"archery","renderEngine":"Canvas 2D","tech":"三维草编五环立靶 + 三支羽箭破空钉入与杆身阻尼震颤 + 十环金波","description":"橡木三脚架托起厚实草编五环立体箭靶，红蓝两支羽箭破空试射校准后，纯金尾羽主箭正中十环金心并震起光环。","status":"ready","palette":["#ef4444","#2563eb","#fbbf24","#f9f7f0"],"cfgKeys":["shot1","shot2","shot3","kicker","title","sub","brand"]}];
+    let DATA = FALLBACK;
+    let activeFilter = "all";
+
+    function buildPrompt(item) {
+      return `请调用 xkong-motion Skill 的【代号 ${item.id} · ${item.name}（${item.slug}）】制作一条 ${item.duration} 秒 1080p 视频。主标题改成「你的主标题」，副标题改成「你的副标题」，默认不要水印；请先过 preflight 字数预检并抽 2–3 张静帧给我确认，再导出正式成片并运行 verify 质检。`;
+    }
+    function buildCli(item) {
+      return `node "$XM/make.js" style ${item.id} --verify --set title="你的主标题" sub="你的副标题"`;
+    }
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(window.__tt);
+      window.__tt = setTimeout(() => el.classList.remove("show"), 1700);
+    }
+    async function copyText(txt, okMsg) {
+      try { await navigator.clipboard.writeText(txt); toast(okMsg); }
+      catch (_) {
+        const ta = document.createElement("textarea");
+        ta.value = txt; document.body.appendChild(ta); ta.select();
+        document.execCommand("copy"); document.body.removeChild(ta); toast(okMsg);
+      }
+    }
+    function openModal(item) {
+      const hasGif = GIF_IDS.has(item.id);
+      document.getElementById("mImg").src = hasGif ? `gifs/demo-${item.id}.gif` : `preview-${item.id}.jpg`;
+      document.getElementById("mTitle").textContent = `代号 ${item.id} · ${item.name} (${item.slug})`;
+      document.getElementById("mMeta").textContent = `${item.category}  ｜  ${item.duration}s  ｜  ${item.theme==="dark"?"深底":"浅底"}  ｜  ${item.renderEngine}  ｜  可调参数：${(item.cfgKeys||[]).join(", ")}`;
+      document.getElementById("mDesc").textContent = item.description;
+      const pr = buildPrompt(item);
+      document.getElementById("mPrompt").textContent = pr;
+      document.getElementById("mCopyPrompt").onclick = () => copyText(pr, `已复制代号 ${item.id} 提示词`);
+      document.getElementById("mCopyCli").onclick = () => copyText(buildCli(item), `已复制代号 ${item.id} CLI 命令`);
+      document.getElementById("modal").classList.add("open");
+    }
+    function closeModal() { document.getElementById("modal").classList.remove("open"); }
+    window.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+
+    function render() {
+      const q = document.getElementById("search").value.trim().toLowerCase();
+      const filtered = DATA.filter((it) => {
+        if (activeFilter === "6" && it.duration !== 6) return false;
+        if (activeFilter === "10" && it.duration !== 10) return false;
+        if (activeFilter === "dark" && it.theme !== "dark") return false;
+        if (activeFilter === "light" && it.theme !== "light") return false;
+        if (activeFilter === "webgl" && !String(it.renderEngine).includes("WebGL2")) return false;
+        if (activeFilter === "gif" && !GIF_IDS.has(it.id)) return false;
+        if (q) {
+          const hay = `${it.id} ${it.slug} ${it.name} ${it.nameEn} ${it.category} ${it.tech} ${it.description} ${it.renderEngine}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+      document.getElementById("countText").textContent = `正在显示 ${filtered.length} / ${DATA.length} 种风格`;
+      const grid = document.getElementById("grid");
+      grid.innerHTML = "";
+      for (const it of filtered) {
+        const hasGif = GIF_IDS.has(it.id);
+        const card = document.createElement("article");
+        card.className = "card";
+        card.innerHTML = `
+          <div class="thumb">
+            <img loading="lazy" src="preview-${it.id}.jpg" alt="${it.name}" />
+            <span class="tag-id">${it.id}</span>
+            <span class="tag-meta">${it.duration}s · ${it.theme==="dark"?"深底":"浅底"}${String(it.renderEngine).includes("WebGL2")?" · WebGL2":""}</span>
+            ${hasGif ? '<span class="tag-gif">GIF</span>' : ''}
+          </div>
+          <div class="body">
+            <div class="title-row">
+              <span class="name">${it.name}</span>
+              <span class="slug">${it.slug}</span>
+            </div>
+            <div class="cat">${it.category}</div>
+            <div class="desc">${it.tech}</div>
+            <div class="foot">
+              <div class="swatches">${(it.palette||[]).map(c=>`<span class="dot" style="background:${c}" title="${c}"></span>`).join("")}</div>
+              <div class="actions">
+                <button class="btn btn-primary" data-act="copy">复制提示词</button>
+                <button class="btn" data-act="detail">详情</button>
+              </div>
+            </div>
+          </div>`;
+        const img = card.querySelector("img");
+        if (hasGif) {
+          card.addEventListener("mouseenter", () => { img.src = `gifs/demo-${it.id}.gif`; });
+          card.addEventListener("mouseleave", () => { img.src = `preview-${it.id}.jpg`; });
+        }
+        card.querySelector(".thumb").onclick = () => openModal(it);
+        card.querySelector('[data-act="detail"]').onclick = () => openModal(it);
+        card.querySelector('[data-act="copy"]').onclick = () => copyText(buildPrompt(it), `已复制代号 ${it.id} 提示词`);
+        grid.appendChild(card);
+      }
+    }
+
+    document.getElementById("search").addEventListener("input", render);
+    document.getElementById("filters").addEventListener("click", (e) => {
+      const btn = e.target.closest(".pill");
+      if (!btn) return;
+      document.querySelectorAll(".pill").forEach((p) => p.classList.remove("active"));
+      btn.classList.add("active");
+      activeFilter = btn.dataset.filter;
+      render();
+    });
+
+    fetch("./catalog.json").then(r => r.ok ? r.json() : FALLBACK).then(d => { DATA = d; render(); }).catch(render);
+  </script>
+</body>
+</html>

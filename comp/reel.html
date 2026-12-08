@@ -1,0 +1,1669 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>Showcase Reel · xkong-motion</title>
+  <script src="../lib/cine.js"></script>
+  <script src="../lib/kit.js"></script>
+  <script src="./balls.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, clamp, lerp, inv, win, E, spring } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    ids: '01,02,03,04,05,06,07,08,09,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30',
+    brand: 'PURE-CODE DYNAMIC VIDEOS',
+    topLogo: '',
+    topLogoText: 'MOTION SHOWCASE',
+    hookAccent: '一句话',
+    hookRest: '就能做出这样的动效',
+    introLeadBrand: 'Pure Code',
+    introLeadRest: ' 算出来的',
+    introTitle: '种动态视频',
+    introSub: '每一帧，都是代码算出来的',
+    outroTitle: '你最想用哪一种？',
+    outroBrand: '',
+    outroSub: '每一帧画面与配乐均由代码实时生成',
+    outroSign: '',
+    avatar: '',
+    outroLogo: '',
+    wmLogo: '',
+    wm: '0',
+    frameDirs: {},
+  });
+
+  const IDS = String(C.ids || '01,02,03,04,05,06,07,08,09,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30')
+    .split(',')
+    .map((s) => s.trim().padStart(2, '0'))
+    .filter(Boolean);
+
+  const T_INTRO = 4.0;
+  const T_BLOCK = 5.5;
+  const T_OUTRO = 5.6;
+  const FPS = 30;
+  const TOTAL_DUR = T_INTRO + IDS.length * T_BLOCK + T_OUTRO;
+
+  const CLIP_STARTS_BY_SLUG = {
+    'candy-3d': 1.1,
+    'ink-scroll': 3.5,
+    'liquid-chrome': 3.0,
+    'collage-desk': 3.4,
+    'neural-lidar': 3.0,
+    'clay-theater': 2.8,
+    'swiss-kinetic': 2.2,
+    'globe-network': 1.4,
+    'isometric-city': 0.9,
+    'editorial-data': 1.2,
+    'fourier-chalkboard': 1.4,
+  };
+
+  // Stage geometry matching studio split-screen spec (1920 x 1080)
+  const BG_DARK = '#0c0d11';
+  const INK_CREAM = '#f4f2ee';
+  const MINT = '#4ade80';
+  const WIN = { w: 1216, h: 684, y: 198, xL: 80, xR: 624, r: 26 };
+  const PAN = { w: 480, xL: 80, xR: 1360, top: 198, bottom: 882 };
+  const BR = 46;
+  const FLOOR = 944;
+  const RMAX = Math.hypot(WIN.w / 2, WIN.h / 2) + 8;
+  const PIN = 0.75; // Info panel starts entering 0.75s before ball lands
+
+  // Ball transition timing relative to boundary (tau = 0 = downbeat landing)
+  const TT = { C0: -1.28, C1: -0.98, H1: -0.73, H2: -0.48 };
+  const G = (2 * (FLOOR - 540)) / Math.pow(TT.H1 - TT.C1, 2);
+
+  // Curated concise human copy + distinct signature accents keyed by slug
+  const SHOWCASE_META_BY_SLUG = {
+    'candy-3d': {
+      name: '糖果多米诺',
+      en: 'DOMINO CAUSTICS',
+      accent: '#f472b6',
+      skin: 'candy',
+      desc: '24K 金球顺流槽滚落撞击彩玻骨牌，六块连续物理耦合倾倒并敲响金砧，地面折射出彩虹焦散。',
+      tags: ['耦合物理', '彩虹焦散', '24K金球'],
+      heroFrames: [87, 130, 175],
+    },
+    'pop-comic': {
+      name: '波普漫画',
+      en: 'POP ART COMIC',
+      accent: '#e8222c',
+      skin: 'comic',
+      desc: '红黄蓝三原色苯戴网点与速度线齐发，四格斜切分镜逐一拍入画面，黄金爆发页随后掀起三维卷角页转场收尾。',
+      tags: ['苯戴网点', '四格分镜', '三维翻页'],
+      heroFrames: [10, 74, 122],
+    },
+    'world-hopper': {
+      name: '万象穿梭',
+      en: 'WORLD HOPPER',
+      accent: '#10b981',
+      skin: 'hopper',
+      desc: '流光棱镜球沿地面连续四次重力弹跳，每次触地激起圆形冲击波瞬间切换翡翠生态、赤陶拱廊、赛博隧道与鎏金殿堂四重世界。',
+      tags: ['重力弹跳', '冲击波换界', '四重空间'],
+      heroFrames: [20, 62, 122],
+    },
+    'camera-shutter': {
+      name: '光学快门',
+      en: 'CAMERA SHUTTER',
+      accent: '#10b981',
+      skin: 'shuttercam',
+      desc: '银铬电影镜头八叶片机械光圈旋开，光学取景器自动合焦连拍三幕高饱和光影瞬间，拉远定格于35毫米胶片透光观片台。',
+      tags: ['机械光圈', '合焦三连拍', '胶片观片台'],
+      heroFrames: [16, 54, 122],
+    },
+    'rubiks-solve': {
+      name: '魔方归位',
+      en: 'RUBIKS CUBE SOLVE',
+      accent: '#2563eb',
+      skin: 'jackpot',
+      desc: '打乱的二十七块黑底三阶立体魔方悬浮旋转，顶层、右翼、正面连续三次九十度清脆旋切咬合，瞬间六面同色归位定格。',
+      tags: ['三维魔方', '切片旋拧', '六面归位'],
+      heroFrames: [18, 68, 125],
+    },
+    'ink-scroll': {
+      name: '水墨长卷',
+      en: 'INK WASH SCROLL',
+      accent: '#e05246',
+      skin: 'ink',
+      desc: '一滴浓墨落在粗糙宣纸自然晕开，远山峭壁、奇松孤舟随雾气缓缓铺展。',
+      tags: ['宣纸洇墨', '披麻皴法', '东方留白'],
+      heroFrames: [135, 215, 264],
+    },
+    'liquid-chrome': {
+      name: '液态铬金',
+      en: 'LIQUID CHROME',
+      accent: '#f59e0b',
+      skin: 'chrome',
+      desc: '千格高速镜头定格液态金属皇冠，水珠在暗场柔光下熔聚为铬球金环。',
+      tags: ['高速定格', '镜面反射', '浅景深'],
+      heroFrames: [96, 205, 270],
+    },
+    'collage-desk': {
+      name: '撕纸拼贴',
+      en: 'PAPER COLLAGE',
+      accent: '#ef4444',
+      skin: 'collage',
+      desc: '一秒十二格手作定格感，撕纸卡片与胶带落上桌面，窗外树影轻轻摇晃。',
+      tags: ['定格抽帧', '撕纸肌理', '夕阳窗影'],
+      heroFrames: [135, 215, 264],
+    },
+    'neural-lidar': {
+      name: '激光点云',
+      en: 'LIDAR POINT CLOUD',
+      accent: '#00f5d4',
+      skin: 'lidar',
+      desc: '千颗微光粒子随扫频脉冲跃迁汇聚，在暗场浅景深下筑起立体的全息拓扑结构。',
+      tags: ['三维点云', '激光扫描', '景深散景'],
+      heroFrames: [110, 210, 255],
+    },
+    'clay-theater': {
+      name: '手捏彩泥',
+      en: '12FPS CLAYMATION',
+      accent: '#fb923c',
+      skin: 'clay',
+      desc: '十二格定格微缩木台剧场，软泥三丘与麻绳悬月之间，提灯旅人踏光漫步归家。',
+      tags: ['定格木台', '点光漫游', '手作温度'],
+      heroFrames: [105, 195, 245],
+    },
+    'swiss-kinetic': {
+      name: '瑞士海报',
+      en: 'SWISS KINETIC',
+      accent: '#ef4444',
+      skin: 'swiss',
+      desc: '米白棉纸、信号红圆靶与纯黑构成主义斜线四幕反色切换，百二十拍强节奏卡点。',
+      tags: ['四幕反色', '网格排版', '120BPM卡点'],
+      heroFrames: [108, 188, 248],
+    },
+    'globe-network': {
+      name: '全球飞线',
+      en: 'GLOBAL NETWORK',
+      accent: '#0ea5e9',
+      skin: 'globe',
+      desc: '严格透视对齐的三维点阵地球，跨洲大圆航线飞越地平线与金色枢纽雷达波，呈现全球协同网络。',
+      tags: ['三维地球', '跨洲飞线', '枢纽雷达'],
+      heroFrames: [75, 120, 170],
+    },
+    'isometric-city': {
+      name: '等轴筑城',
+      en: 'CITY BUILDER',
+      accent: '#0284c7',
+      skin: 'isometric',
+      desc: '晴空沙盘上钢柱拔起、逐层砌墙封顶、塔吊旋转吊装，随即高架轻轨与智慧车流穿行全城。',
+      tags: ['等轴筑城', '砌墙塔吊', '高架轻轨'],
+      heroFrames: [65, 115, 165],
+    },
+    'editorial-data': {
+      name: '财经画报',
+      en: 'EDITORIAL DATA',
+      accent: '#14b8a6',
+      skin: 'editorial',
+      desc: '多镜头金融报刊分栏联动，K线生长配合光学放大镜局部追踪、堆叠对比柱图、圆环与动态条形竞速。',
+      tags: ['放大镜追踪', '多图联动', '财经画报'],
+      heroFrames: [70, 115, 165],
+    },
+    'fourier-chalkboard': {
+      name: '傅里叶轮',
+      en: 'FOURIER CYCLES',
+      accent: '#facc15',
+      skin: 'fourier',
+      desc: '从一阶圆环逐步解锁到十五阶精密几何轨迹，矢端粉尘粒子带动右侧总波与四条分频示波器同步推演。',
+      tags: ['渐进叠加', '分频示波', '数学可视化'],
+      heroFrames: [65, 115, 165],
+    },
+    'live-code': {
+      name: '代码跃迁',
+      en: 'SPLIT-STUDIO PORTAL',
+      accent: '#38bdf8',
+      skin: 'livecode',
+      desc: '双栏工程台左侧流式写码、右侧实时渲染星环金球，深钴蓝冲击波反转全局后金球跨窗弹跳压弯代码，直穿球心跃入工程海报。',
+      tags: ['双栏自绘', '跨窗弹跳', '穿球转场'],
+      heroFrames: [44, 72, 122],
+    },
+    'odometer-hook': {
+      name: '滚轮悬念',
+      en: 'CHRONOMETER HOOK',
+      accent: '#ef4444',
+      skin: 'odometer',
+      desc: '象牙白与信号红工业计数器高速飞转定格九千八百四十次，色散变焦切入高反差红底悬念卡片，问号圆点化作金球跃入实证画报。',
+      tags: ['巨幅滚轮', '红底悬念', '问号化球'],
+      heroFrames: [45, 65, 98],
+    },
+    'shatter-glass': {
+      name: '敲屏碎裂',
+      en: 'SUNBURST SHATTER',
+      accent: '#ffd600',
+      skin: 'shatter',
+      desc: '深蓝磨砂封印屏后透出炽金极光，重锤三次撞击迸发熔金裂纹，八十块真实三维碎片迎面炸飞，揭晓高饱和骄阳主视觉。',
+      tags: ['熔金裂纹', '3D碎屏', '骄阳破壁'],
+      heroFrames: [52, 82, 122],
+    },
+    'foil-reveal': {
+      name: '流光礼盒',
+      en: 'TRIPTYCH HOLO FOIL',
+      accent: '#f72585',
+      skin: 'foil',
+      desc: '皇家紫丝绒舞台上红金礼盒激光裁封，青紫双卡分列左右组成三联阵列，居中金卡一百八十度全息翻转跃入典藏纹章。',
+      tags: ['三联阵列', '彩虹光栅', '全息翻卡'],
+      heroFrames: [18, 92, 126],
+    },
+    'split-flap': {
+      name: '机械翻牌',
+      en: 'SOLARI BOARD',
+      accent: '#ffb703',
+      skin: 'splitflap',
+      desc: '香槟黄铜航站楼框架内红蓝绿金四色航线牌与米白字符格清脆跳动，对角翻页波浪一次翻出焦糖金航站楼海报。',
+      tags: ['多色翻牌', '黄铜航站', '波浪转场'],
+      heroFrames: [54, 74, 122],
+    },
+    'bauhaus-countdown': {
+      name: '原色卡点',
+      en: 'BAUHAUS COUNTDOWN',
+      accent: '#ffd400',
+      skin: 'bauhaus',
+      desc: '红黄蓝三原色与米白棉纸粗黑描边碰撞，圆虹膜、百叶窗、斜切面与双开快门四重几何转场极速倒数，定格先锋构成海报。',
+      tags: ['原色构成', '四重转场', '节奏倒数'],
+      heroFrames: [30, 74, 122],
+    },
+    'vinyl-turntable': {
+      name: '黑胶声浪',
+      en: 'VINYL TURNTABLE',
+      accent: '#ff4d00',
+      skin: 'vinyl',
+      desc: '拉丝香槟铝与胡桃木黑胶唱机高速起转，S型金属唱臂精准落针激起六十四道环形频谱声浪与暖黄VU表摆动，定格声学展台。',
+      tags: ['唱臂落针', '黑胶声浪', '模拟VU表'],
+      heroFrames: [42, 74, 122],
+    },
+    'wax-seal': {
+      name: '火漆金印',
+      en: 'ROYAL WAX SEAL',
+      accent: '#dc2626',
+      skin: 'waxseal',
+      desc: '米白羊皮纸信封折合丝带，炽红火漆熔液倾倒摊开，24K黄铜印章重压钤出立体浮雕金边火漆印，随后拆封展开烫金信笺。',
+      tags: ['熔融火漆', '黄铜钤印', '拆封展信'],
+      heroFrames: [34, 62, 125],
+    },
+    'gashapon-pop': {
+      name: '玻璃扭蛋',
+      en: 'GASHAPON CAPSULE',
+      accent: '#ef4444',
+      skin: 'gashapon',
+      desc: '珊瑚红镀铬扭蛋机玻璃球罩内十四颗双色扭蛋翻滚，金属旋钮两度卡顿拧动吐出纯金水晶扭蛋，弹跳破壳迸发皇冠金光。',
+      tags: ['玻璃球罩', '金属旋钮', '三维破壳'],
+      heroFrames: [16, 56, 125],
+    },
+    'newtons-cradle': {
+      name: '金钢牛顿摆',
+      en: 'NEWTONS CRADLE',
+      accent: '#1e3a8a',
+      skin: 'cradle',
+      desc: '胡桃木底座双拱钢架悬挂四颗镜面铬球与一颗纯金球，左球下摆精准相切撞击，金光脉冲瞬间贯穿中轴弹射金球高高扬起。',
+      tags: ['刚体碰撞', '镜面金属', '能量传导'],
+      heroFrames: [18, 54, 125],
+    },
+    'hourglass-flip': {
+      name: '水晶沙漏',
+      en: 'CRYSTAL HOURGLASS',
+      accent: '#d97706',
+      skin: 'hourglass',
+      desc: '胡桃木黄铜支架悬挂双球吹制水晶沙漏，百八十度清脆翻转倒置后，细密纯金流沙穿过细颈倾泻堆积成闪耀金丘。',
+      tags: ['沙漏翻转', '流金倾泻', '水晶球泡'],
+      heroFrames: [14, 52, 125],
+    },
+    'snow-globe': {
+      name: '水晶雪景球',
+      en: 'CRYSTAL SNOW GLOBE',
+      accent: '#ef4444',
+      skin: 'snowglobe',
+      desc: '红木铜座吹制水晶球内矗立红白微缩灯塔，球体摇晃激起百余颗流金雪珠三维螺旋飞舞，灯塔亮起金色光束穿透风雪。',
+      tags: ['水晶球体', '流金雪暴', '灯塔引航'],
+      heroFrames: [18, 56, 125],
+    },
+    'balance-scale': {
+      name: '黄铜双盘天平',
+      en: 'BRASS BEAM SCALE',
+      accent: '#047857',
+      skin: 'scale',
+      desc: '红木底座24K黄铜双盘天平左盘落入三块沉重黑铁砝码压低横梁，右盘降下一颗璀璨切面蓝金钻石逆转翘起并稳稳归零。',
+      tags: ['黄铜天平', '铅垂挂盘', '钻石逆转'],
+      heroFrames: [18, 52, 125],
+    },
+    'wood-metronome': {
+      name: '胡桃木节拍器',
+      en: 'WALNUT METRONOME',
+      accent: '#92400e',
+      skin: 'metronome',
+      desc: '立体锥形胡桃木机械节拍器金质游码滑锁至120拍，镀铬摆杆左右清脆往复摆动，每次到顶激起彩色声波光弧。',
+      tags: ['锥形木箱', '游码滑锁', '120拍声波'],
+      heroFrames: [22, 54, 125],
+    },
+    'archery-target': {
+      name: '黄金箭羽贯靶',
+      en: 'ARCHERY BULLSEYE',
+      accent: '#ef4444',
+      skin: 'archery',
+      desc: '橡木三脚架托起厚实草编五环立体箭靶，红蓝两支羽箭破空试射校准后，纯金尾羽主箭正中十环金心并震起光环。',
+      tags: ['立体箭靶', '羽箭震颤', '正中靶心'],
+      heroFrames: [18, 52, 125],
+    },
+  };
+
+  const sideOf = (k) => (k % 2 === 0 ? 'L' : 'R');
+  const winX = (k) => (sideOf(k) === 'L' ? WIN.xL : WIN.xR);
+  const panX = (k) => (sideOf(k) === 'L' ? PAN.xR : PAN.xL);
+  const winC = (k) => ({ x: winX(k) + WIN.w / 2, y: WIN.y + WIN.h / 2 });
+  const pad2 = (n) => String(n).padStart(2, '0');
+
+  const stage = Cine.makeStage(BG_DARK);
+  const { ctx } = Cine.canvas2d(stage, 1);
+
+  let STYLES = [];
+  let HOOK_CUTS = [];
+  let DOTS = null;
+  let SHADOW = null;
+  let TOP_LOGO = null;
+  let CREATOR_AVATAR = null;
+  let CREATOR_LOGO = null;
+  let WM_LOGO = null;
+  const imgCache = new Map();
+
+  function loadImg(url) {
+    if (imgCache.has(url)) {
+      const entry = imgCache.get(url);
+      imgCache.delete(url);
+      imgCache.set(url, entry);
+      return entry;
+    }
+    const p = new Promise((resolve) => {
+      const im = new Image();
+      im.onload = () => {
+        if (im.decode) im.decode().catch(() => null).finally(() => resolve(im));
+        else resolve(im);
+      };
+      im.onerror = () => resolve(null);
+      im.src = url;
+    });
+    imgCache.set(url, p);
+    if (imgCache.size > 44) {
+      const oldest = imgCache.keys().next().value;
+      imgCache.delete(oldest);
+    }
+    return p;
+  }
+
+  const FRAME_DIRS = C.frameDirs && typeof C.frameDirs === 'object' ? C.frameDirs : {};
+  function frameUrl(id, frameNum, total = 300) {
+    const dirName = FRAME_DIRS[id] || id;
+    const f = Math.max(0, Math.min(total - 1, Math.round(frameNum)));
+    return `../frames/${dirName}/f${String(f).padStart(5, '0')}.jpg`;
+  }
+
+  function makeOffscreenAssets() {
+    DOTS = document.createElement('canvas');
+    DOTS.width = W;
+    DOTS.height = H;
+    const dc = DOTS.getContext('2d');
+    dc.fillStyle = '#ffffff';
+    for (let y = 18; y < H; y += 36) {
+      for (let x = 18; x < W; x += 36) {
+        dc.beginPath();
+        dc.arc(x, y, 1.2, 0, Math.PI * 2);
+        dc.fill();
+      }
+    }
+
+    const PAD = 260;
+    SHADOW = document.createElement('canvas');
+    SHADOW.width = WIN.w + PAD * 2;
+    SHADOW.height = WIN.h + PAD * 2;
+    const sc = SHADOW.getContext('2d');
+    sc.shadowColor = 'rgba(0,0,0,0.58)';
+    sc.shadowBlur = 105;
+    sc.shadowOffsetX = 10000;
+    sc.shadowOffsetY = 38;
+    sc.fillStyle = '#000';
+    sc.fill(K.roundRectPath(PAD - 10000, PAD, WIN.w, WIN.h, WIN.r));
+  }
+
+  function tintGlow(accent, cx, alpha = 1) {
+    if (!accent || alpha <= 0.005) return;
+    const g = ctx.createRadialGradient(cx, 540, 0, cx, 540, 1220);
+    g.addColorStop(0, K.rgba(accent, 0.22 * alpha));
+    g.addColorStop(0.55, K.rgba(accent, 0.07 * alpha));
+    g.addColorStop(1, K.rgba(accent, 0));
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  function drawBG(prev, next, wipe, wx, wy) {
+    ctx.fillStyle = BG_DARK;
+    ctx.fillRect(0, 0, W, H);
+    if (prev) tintGlow(prev.accent, prev.cx, prev.a ?? 1);
+
+    if (next && wipe > 0) {
+      const r = 2400 * wipe;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(wx, wy, r, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.fillStyle = BG_DARK;
+      ctx.fillRect(0, 0, W, H);
+      tintGlow(next.accent, next.cx, next.a ?? 1);
+      ctx.restore();
+
+      if (wipe < 1) {
+        ctx.save();
+        ctx.strokeStyle = K.rgba(next.accent, 0.34 * (1 - wipe));
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(wx, wy, r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    if (DOTS) {
+      ctx.save();
+      ctx.globalAlpha = 0.045;
+      ctx.drawImage(DOTS, 0, 0);
+      ctx.restore();
+    }
+
+    const v = ctx.createRadialGradient(960, 540, 500, 960, 540, 1160);
+    v.addColorStop(0, 'rgba(0,0,0,0)');
+    v.addColorStop(1, 'rgba(0,0,0,0.45)');
+    ctx.fillStyle = v;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  function drawCornerWatermark(T) {
+    const logo = WM_LOGO || CREATOR_LOGO;
+    if (String(C.wm) !== '1' || !logo || !logo.naturalWidth) return;
+    const fadeIn = E.outCubic(inv(0.0, 0.35, T));
+    const endStart = T_INTRO + STYLES.length * T_BLOCK + T_OUTRO - 0.85;
+    const fadeOut = 1 - E.inOutCubic(inv(endStart, endStart + 0.85, T));
+    const a = 0.90 * fadeIn * fadeOut;
+    if (a <= 0.01) return;
+    const wmH = 34;
+    const wmW = Math.round(wmH * (logo.naturalWidth / logo.naturalHeight));
+    const wx = W - 80 - wmW;
+    const wy = 34;
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.shadowColor = 'rgba(0,0,0,0.62)';
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetY = 2;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(logo, wx, wy, wmW, wmH);
+    ctx.restore();
+  }
+
+  function drawHeader(T, curK, tb) {
+    const endFadeOutStart = T_INTRO + STYLES.length * T_BLOCK + T_OUTRO - 1.2;
+    const alpha = E.outCubic(inv(T_INTRO - 0.4, T_INTRO + 0.4, T)) * (1 - inv(endFadeOutStart, endFadeOutStart + 0.7, T));
+    if (alpha <= 0.01) return;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    ctx.fillStyle = 'rgba(255,255,255,0.54)';
+    ctx.font = `700 15px ${K.FONT_DISPLAY}`;
+    K.drawTrackingText(ctx, C.brand, 80, 98, 4.5, 'left');
+
+    const n = STYLES.length;
+    const segW = n <= 6 ? 42 : n <= 11 ? 24 : n <= 16 ? 18 : n <= 24 ? 14 : 13;
+    const gap = n <= 11 ? 8 : n <= 16 ? 6 : n <= 24 ? 5 : 4;
+    const totalW = n * segW + (n - 1) * gap;
+    const sx0 = W - 80 - totalW;
+    for (let i = 0; i < n; i++) {
+      const sx = sx0 + i * (segW + gap);
+      ctx.fillStyle = 'rgba(255,255,255,0.14)';
+      ctx.fill(K.roundRectPath(sx, 89, segW, 4, 2));
+      const fill = curK >= n ? 1 : i < curK ? 1 : i === curK ? clamp(tb / T_BLOCK) : 0;
+      if (fill > 0) {
+        ctx.fillStyle = STYLES[i].accent;
+        ctx.fill(K.roundRectPath(sx, 89, Math.max(4, segW * fill), 4, 2));
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawCoverImage(im, x, y, w, h, zoom = 1) {
+    if (!im || !im.naturalWidth || !im.naturalHeight) return;
+    const scale = Math.max(w / im.naturalWidth, h / im.naturalHeight) * zoom;
+    const dw = im.naturalWidth * scale;
+    const dh = im.naturalHeight * scale;
+    ctx.drawImage(im, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+  }
+
+  function drawWin(im, k, r) {
+    const { x: cx, y: cy } = winC(k);
+    const full = r >= RMAX - 1;
+    const sc = full ? 1 : lerp(0.94, 1, clamp(r / RMAX));
+    const shA = clamp((r / RMAX - 0.72) / 0.28);
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(sc, sc);
+
+    if (shA > 0 && SHADOW) {
+      ctx.save();
+      ctx.globalAlpha = shA;
+      ctx.drawImage(SHADOW, -WIN.w / 2 - 260, -WIN.h / 2 - 260);
+      ctx.restore();
+    }
+
+    if (!full) {
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(0.5, r), 0, Math.PI * 2);
+      ctx.clip();
+    }
+
+    ctx.save();
+    ctx.clip(K.roundRectPath(-WIN.w / 2, -WIN.h / 2, WIN.w, WIN.h, WIN.r));
+    ctx.fillStyle = '#050608';
+    ctx.fillRect(-WIN.w / 2, -WIN.h / 2, WIN.w, WIN.h);
+    drawCoverImage(im, -WIN.w / 2, -WIN.h / 2, WIN.w, WIN.h, 1.0);
+    ctx.restore();
+
+    // Subtle crisp glass bezel lines
+    ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke(K.roundRectPath(-WIN.w / 2 + 0.75, -WIN.h / 2 + 0.75, WIN.w - 1.5, WIN.h - 1.5, WIN.r - 0.75));
+    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    ctx.lineWidth = 1;
+    ctx.stroke(K.roundRectPath(-WIN.w / 2 - 0.5, -WIN.h / 2 - 0.5, WIN.w + 1, WIN.h + 1, WIN.r + 0.5));
+    ctx.restore();
+  }
+
+  function wrapLines(text, maxWidth, font) {
+    ctx.save();
+    ctx.font = font;
+    const chars = Array.from(String(text || ''));
+    const noStart = /^[，。、：；！？）》」】,.!?;:]/;
+    const lines = [];
+    let cur = '';
+    for (const ch of chars) {
+      const test = cur + ch;
+      if (ctx.measureText(test).width > maxWidth && cur.length > 0 && !noStart.test(ch)) {
+        lines.push(cur);
+        cur = ch;
+      } else {
+        cur = test;
+      }
+    }
+    if (cur) lines.push(cur);
+    ctx.restore();
+    return lines;
+  }
+
+  // Editorial Split Info Panel aligned top = 198 .. bottom = 882 (matches video window height!)
+  function drawInfoPanel(k, tb) {
+    const m = STYLES[k];
+    if (!m) return;
+    const px = panX(k);
+    const pw = PAN.w;
+    const t = tb + PIN; // enters early while ball is bouncing!
+    if (t < 0.08) return;
+
+    const tags = (m.tags || []).slice(0, 3);
+    const pal = (m.palette || []).slice(0, 5);
+    const totalEls = 5 + tags.length + 1 + pal.length + 1;
+    let elIdx = 0;
+
+    function itemState(d, opt = {}) {
+      const idx = elIdx++;
+      const ds = d * 0.78;
+      const a = E.outCubic(inv(ds, ds + 0.42, t));
+      const outD = (T_BLOCK - 1.50) + PIN + (totalEls - 1 - idx) * 0.012;
+      const o = E.inCubic(inv(outD, outD + 0.32, t));
+      const alpha = (opt.mask || opt.wipe ? 1 : clamp(a * 1.4)) * (1 - o);
+      const oy = -o * 18;
+      return { a, o, alpha, oy, tLocal: t - ds };
+    }
+
+    // 1. Giant Index (01 / 04)
+    {
+      const s = itemState(0.12);
+      if (s.alpha > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = s.alpha;
+        const dy = (1 - s.a) * 26 + s.oy;
+        ctx.fillStyle = m.accent;
+        ctx.font = `800 108px ${K.FONT_DISPLAY}`;
+        ctx.textAlign = 'left';
+        const numStr = pad2(k + 1);
+        ctx.fillText(numStr, px, PAN.top + 84 + dy);
+        const nw = ctx.measureText(numStr).width;
+
+        ctx.fillStyle = 'rgba(255,255,255,0.38)';
+        ctx.font = `600 26px ${K.FONT_DISPLAY}`;
+        ctx.fillText(`/ ${pad2(STYLES.length)}`, px + nw + 12, PAN.top + 82 + dy);
+        ctx.restore();
+      }
+    }
+
+    // 2. Concise Title (masked upward slide)
+    {
+      const s = itemState(0.22, { mask: true });
+      if (s.alpha > 0.01) {
+        const yBox = PAN.top + 104;
+        const hBox = 86;
+        const tSize = K.fitTextSize(ctx, m.name, pw - 4, 70, 900, K.FONT_SANS, 44);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(px - 6, yBox, pw + 20, hBox);
+        ctx.clip();
+        ctx.globalAlpha = s.alpha;
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `900 ${tSize}px ${K.FONT_SANS}`;
+        ctx.textAlign = 'left';
+        ctx.fillText(m.name, px, yBox + 68 + (1 - s.a) * 86 + s.oy);
+        ctx.restore();
+      }
+    }
+
+    // 3. Uppercase Tracked English Name
+    {
+      const s = itemState(0.36);
+      if (s.alpha > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = s.alpha;
+        ctx.fillStyle = 'rgba(255,255,255,0.50)';
+        const enText = String(m.en || '').toUpperCase();
+        const enSize = K.fitTextSize(ctx, enText, pw - 10, 17, 600, K.FONT_DISPLAY, 12);
+        ctx.font = `600 ${enSize}px ${K.FONT_DISPLAY}`;
+        K.drawTrackingText(ctx, enText, px, PAN.top + 224 + (1 - s.a) * 26 + s.oy, 5.2, 'left');
+        ctx.restore();
+      }
+    }
+
+    // 4. Solid 56px Accent Bar
+    {
+      const s = itemState(0.42);
+      if (s.alpha > 0.01 && s.a > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = s.alpha;
+        ctx.fillStyle = m.accent;
+        ctx.fill(K.roundRectPath(px, PAN.top + 250 + s.oy, Math.max(4, 56 * s.a), 5, 2.5));
+        ctx.restore();
+      }
+    }
+
+    // 5. Natural Chinese Description (vertical clip wipe)
+    const descFont = `400 23px ${K.FONT_SANS}`;
+    const descLines = wrapLines(m.desc, pw - 10, descFont).slice(0, 3);
+    const descTop = PAN.top + 286;
+    const descH = Math.max(82, descLines.length * 40 + 8);
+    {
+      const s = itemState(0.50, { wipe: true });
+      const wipeP = E.inOutCubic(inv(0.50, 1.18, t));
+      if (s.alpha > 0.01 && wipeP > 0.01) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(px - 6, descTop - 6, pw + 16, descH * wipeP + 6);
+        ctx.clip();
+        ctx.globalAlpha = s.alpha;
+        ctx.fillStyle = 'rgba(255,255,255,0.82)';
+        ctx.font = descFont;
+        ctx.textAlign = 'left';
+        for (let i = 0; i < descLines.length; i++) {
+          ctx.fillText(descLines[i], px, descTop + 26 + i * 40 + s.oy);
+        }
+        ctx.restore();
+      }
+    }
+
+    // 6. Clean Capsule Pills with 7px Colored Dot
+    let tx = px;
+    let ty = descTop + Math.max(120, descLines.length * 40 + 26);
+    ctx.font = `500 17px ${K.FONT_SANS}`;
+    for (let i = 0; i < tags.length; i++) {
+      const s = itemState(0.72 + i * 0.07);
+      const label = String(tags[i] || '');
+      const pillW = Math.round(ctx.measureText(label).width + 44);
+      if (tx + pillW > px + pw && tx > px) {
+        tx = px;
+        ty += 46;
+      }
+      if (s.alpha > 0.01) {
+        const sc = 0.6 + 0.4 * E.outBack(inv(0.72 + i * 0.07, 1.12 + i * 0.07, t), 2.4);
+        ctx.save();
+        ctx.globalAlpha = s.alpha;
+        ctx.translate(tx + pillW / 2, ty + 18 + s.oy);
+        ctx.scale(sc, sc);
+        ctx.strokeStyle = 'rgba(255,255,255,0.20)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke(K.roundRectPath(-pillW / 2, -18, pillW, 36, 18));
+
+        ctx.fillStyle = m.accent;
+        ctx.beginPath();
+        ctx.arc(-pillW / 2 + 16, 0, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(255,255,255,0.88)';
+        ctx.font = `500 17px ${K.FONT_SANS}`;
+        ctx.textAlign = 'left';
+        ctx.fillText(label, -pillW / 2 + 27, 6);
+        ctx.restore();
+      }
+      tx += pillW + 10;
+    }
+
+    // 7. Inline Palette Row (PALETTE  o o o o)
+    const palY = ty + 76;
+    {
+      const sLbl = itemState(0.90);
+      if (sLbl.alpha > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = sLbl.alpha;
+        ctx.fillStyle = 'rgba(255,255,255,0.42)';
+        ctx.font = `600 13px ${K.FONT_DISPLAY}`;
+        K.drawTrackingText(ctx, 'PALETTE', px, palY + 5 + (1 - sLbl.a) * 16 + sLbl.oy, 3.8, 'left');
+        ctx.restore();
+      }
+    }
+    const palStartX = px + 108;
+    for (let i = 0; i < pal.length; i++) {
+      const s = itemState(0.95 + i * 0.05);
+      if (s.alpha > 0.01) {
+        const sc = 0.6 + 0.4 * E.outBack(inv(0.95 + i * 0.05, 1.35 + i * 0.05, t), 2.5);
+        ctx.save();
+        ctx.globalAlpha = s.alpha;
+        ctx.translate(palStartX + i * 37, palY + s.oy);
+        ctx.scale(sc, sc);
+        ctx.fillStyle = pal[i];
+        ctx.beginPath();
+        ctx.arc(0, 0, 14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 8. NOW PLAYING + 3px Track pinned cleanly to bottom = 882 (aligned with Window bottom!)
+    {
+      const s = itemState(1.00);
+      if (s.alpha > 0.01) {
+        const trackY = PAN.bottom - 3;
+        const dy = (1 - s.a) * 16 + s.oy;
+        const disp = clamp(tb, 0, T_BLOCK);
+
+        ctx.save();
+        ctx.globalAlpha = s.alpha;
+        ctx.fillStyle = 'rgba(255,255,255,0.42)';
+        ctx.font = `600 13px ${K.FONT_DISPLAY}`;
+        K.drawTrackingText(ctx, 'NOW PLAYING', px, trackY - 12 + dy, 2.8, 'left');
+        K.drawTrackingText(ctx, `${disp.toFixed(1).padStart(4, '0')}s / 0${T_BLOCK.toFixed(1)}s`, px + pw, trackY - 12 + dy, 2.2, 'right');
+
+        ctx.fillStyle = 'rgba(255,255,255,0.12)';
+        ctx.fill(K.roundRectPath(px, trackY + dy, pw, 3, 1.5));
+        const progW = clamp(tb / T_BLOCK) * pw;
+        if (progW > 0) {
+          ctx.fillStyle = m.accent;
+          ctx.fill(K.roundRectPath(px, trackY + dy, Math.max(3, progW), 3, 1.5));
+        }
+        ctx.restore();
+      }
+    }
+  }
+
+  // Exact Newtonian gravity + double bounce kinematics matching TT = { C0, C1, H1, H2 }
+  function ballPos(tau, xa, xb, ya = 540) {
+    let y;
+    if (tau < TT.C1) y = ya;
+    else if (tau < TT.H1) {
+      const s = tau - TT.C1;
+      y = ya + 0.5 * G * s * s;
+    } else if (tau < TT.H2) {
+      const s = tau - TT.H1;
+      const D = TT.H2 - TT.H1;
+      const v = (G * D) / 2;
+      y = FLOOR - (v * s - 0.5 * G * s * s);
+    } else {
+      const s = Math.min(tau, 0) - TT.H2;
+      const D = -TT.H2;
+      const v0 = (540 - FLOOR - 0.5 * G * D * D) / D;
+      y = FLOOR + v0 * s + 0.5 * G * s * s;
+    }
+    const x = tau < TT.C1 ? xa : lerp(xa, xb, E.inOutSine(inv(TT.C1, 0, tau)));
+    return { x, y };
+  }
+
+  function floorShadow(x, y, a = 1) {
+    const hgt = FLOOR - y;
+    const k = clamp(1 - hgt / 700);
+    ctx.save();
+    ctx.globalAlpha = 0.45 * k * a;
+    ctx.fillStyle = '#000';
+    ctx.beginPath();
+    ctx.ellipse(x, FLOOR + BR + 6, BR * (0.6 + 0.7 * k), 7 * (0.6 + 0.5 * k), 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawBallAt(skin, x, y, sx, sy, rot, alpha, T, scale = 1, accent = '#38bdf8') {
+    if (alpha <= 0.01) return;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.scale(sx * scale, sy * scale);
+    ctx.rotate(-rot);
+    CineBalls.draw(ctx, skin, BR, T, accent);
+    ctx.restore();
+  }
+
+  function drawTransition(a, b, xa, xb, yb, tau, T) {
+    const vis = tau >= TT.C1 - 0.08 && tau <= 0.26;
+    const P = (tt) => ballPos(tt, xa, xb);
+
+    if (vis) {
+      const p = P(tau);
+      const p1 = P(tau - 1 / 240);
+      const p2 = P(tau + 1 / 240);
+      const vx = (p2.x - p1.x) * 120;
+      const vy = (p2.y - p1.y) * 120;
+      const sp = Math.hypot(vx, vy);
+
+      let sx = 1;
+      let sy = 1;
+      let rot = 0;
+      if (tau > TT.C1 && tau < -0.02) {
+        const st = Math.min(0.24, sp / 15000);
+        rot = Math.atan2(vy, vx);
+        sx = 1 + st;
+        sy = 1 - st * 0.55;
+      }
+      [TT.H1, TT.H2].forEach((h) => {
+        const q = Math.exp(-Math.pow((tau - h) / 0.035, 2));
+        if (q > 0.02) {
+          rot = 0;
+          sx = 1 + 0.32 * q;
+          sy = 1 - 0.36 * q;
+        }
+      });
+      const land = Math.exp(-Math.pow(tau / 0.04, 2)) * (tau >= 0 ? 1 : 0.6);
+      if (land > 0.02) {
+        rot = 0;
+        sx = Math.max(sx, 1 + 0.25 * land);
+        sy = Math.min(sy, 1 - 0.28 * land);
+      }
+
+      const skin = tau < TT.H2 ? a.skin : b.skin;
+      const accent = tau < TT.H2 ? a.accent : b.accent;
+      const pop = tau >= TT.H2 ? 1 + 0.28 * Math.exp(-(tau - TT.H2) / 0.07) : 1;
+      const alpha = clamp(inv(TT.C1 - 0.08, TT.C1, tau)) * (1 - inv(0.05, 0.24, tau));
+      const grow = tau > 0 ? 1 + inv(0, 0.24, tau) * 0.6 : lerp(0.75, 1, inv(TT.C1 - 0.08, TT.C1, tau));
+
+      if (tau > TT.C1 + 0.04 && tau < 0) {
+        for (let i = 6; i >= 1; i--) {
+          const qt = tau - i * 0.022;
+          const q = P(qt);
+          ctx.save();
+          ctx.globalAlpha = 0.16 * (1 - i / 7);
+          ctx.fillStyle = qt < TT.H2 ? a.accent : b.accent;
+          ctx.beginPath();
+          ctx.arc(q.x, q.y, BR * (1 - i * 0.07), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      floorShadow(p.x, p.y, alpha);
+      drawBallAt(skin, p.x, p.y, sx, sy, rot, alpha, T, pop * grow, accent);
+    }
+
+    // Temporary glowing floor line (only visible while ball bounces)
+    const fl = clamp(inv(TT.C1 - 0.15, TT.C1 + 0.1, tau)) * (1 - inv(-0.1, 0.3, tau));
+    if (fl > 0) {
+      const y = FLOOR + BR + 4;
+      const g2 = ctx.createLinearGradient(160, 0, 1760, 0);
+      g2.addColorStop(0, K.rgba(a.accent, 0));
+      g2.addColorStop(0.3, K.rgba(a.accent, 0.45 * fl));
+      g2.addColorStop(0.7, K.rgba(b.accent, 0.45 * fl));
+      g2.addColorStop(1, K.rgba(b.accent, 0));
+      ctx.fillStyle = g2;
+      ctx.fillRect(160, y, 1600, 2);
+    }
+
+    // Dual floor impact ripples
+    [TT.H1, TT.H2].forEach((h, j) => {
+      const s = tau - h;
+      if (s < 0 || s > 0.45) return;
+      const p = P(h);
+      const col = j ? b.accent : a.accent;
+      ctx.save();
+      ctx.strokeStyle = K.rgba(col, 0.6 * (1 - s / 0.45));
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(p.x, FLOOR + BR + 4, 20 + s * 160, 4 + s * 18, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    // Bounce #2 skin-change burst spray
+    const sB = tau - TT.H2;
+    if (sB >= 0 && sB < 0.7) {
+      const p = P(TT.H2);
+      const pal = b.palette || [b.accent];
+      for (let i = 0; i < 12; i++) {
+        const ang = -Math.PI * (0.15 + 0.7 * (i / 11));
+        const v = 520 + (i % 3) * 160;
+        const x = p.x + Math.cos(ang) * v * sB;
+        const y = FLOOR + Math.sin(ang) * v * sB + 0.5 * 2400 * sB * sB;
+        ctx.save();
+        ctx.globalAlpha = 1 - sB / 0.7;
+        ctx.fillStyle = pal[(i + 1) % pal.length];
+        ctx.beginPath();
+        ctx.arc(x, y, Math.max(1, 6 - sB * 5), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // Landing shockwave ring
+    if (tau >= 0 && tau < 0.55) {
+      const k = E.outCubic(inv(0, 0.55, tau));
+      ctx.save();
+      ctx.strokeStyle = K.rgba(b.accent, 0.85 * (1 - k));
+      ctx.lineWidth = 3 * (1 - k) + 1;
+      ctx.beginPath();
+      ctx.arc(xb, yb, BR + 230 * k, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  async function renderIntro(T) {
+    const n = STYLES.length;
+    const totalCuts = HOOK_CUTS.length;
+    const cutFloat = inv(0.25, 1.75, T) * totalCuts;
+    const cutIdx = clamp(Math.floor(cutFloat), 0, totalCuts - 1);
+    const cutPhase = T < 0.25 ? T / 0.25 : cutFloat % 1;
+    const curCut = HOOK_CUTS[cutIdx] || { style: STYLES[0], frame: 175 };
+    const acc = T < 1.75 ? curCut.style.accent : STYLES[0].accent;
+
+    // 1. Matte obsidian background + breathing radial light + fading dot grid
+    ctx.fillStyle = BG_DARK;
+    ctx.fillRect(0, 0, W, H);
+    const gx = 960 + Math.sin(T * 1.4) * 180;
+    tintGlow(acc, gx, 0.9);
+
+    if (T < 1.75) {
+      const im = await loadImg(frameUrl(curCut.style.id, curCut.frame, curCut.style.framesTotal));
+      const fade = (T < 0.25 ? E.outQuad(T / 0.25) : 1) * (1 - E.inQuad(inv(1.62, 1.75, T)));
+      if (im && fade > 0.01) {
+        const sc = 1.07 - 0.04 * cutPhase;
+        ctx.save();
+        ctx.globalAlpha = fade;
+        drawCoverImage(im, 0, 0, W, H, sc);
+        ctx.fillStyle = 'rgba(8,9,12,0.56)';
+        ctx.fillRect(0, 0, W, H);
+        const vg = ctx.createRadialGradient(960, 540, 180, 960, 540, 1120);
+        vg.addColorStop(0, 'rgba(8,9,12,0)');
+        vg.addColorStop(1, 'rgba(8,9,12,0.74)');
+        ctx.fillStyle = vg;
+        ctx.fillRect(0, 0, W, H);
+        ctx.restore();
+      }
+    }
+
+    if (DOTS) {
+      const dotFade = inv(1.9, 2.8, T);
+      if (dotFade > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = 0.045 * dotFade;
+        ctx.drawImage(DOTS, 0, 0);
+        ctx.restore();
+      }
+    }
+
+    // Measure giant number + right lockup column for symmetric asymmetric composition
+    const numStr = T < 1.75 ? pad2(curCut.style.index + 1) : String(n);
+    ctx.save();
+    ctx.font = `900 320px ${K.FONT_DISPLAY}`;
+    const nFinalW = ctx.measureText(String(n)).width;
+    const layoutNumW = Math.max(nFinalW, 200);
+
+    ctx.font = `900 112px ${K.FONT_SANS}`;
+    const titleW = ctx.measureText(C.introTitle).width;
+    ctx.font = `500 38px ${K.FONT_SANS}`;
+    const subChars = Array.from(C.introSub);
+    const subW = ctx.measureText(C.introSub).width + Math.max(0, subChars.length - 1) * 2.5;
+    ctx.font = `900 48px ${K.FONT_DISPLAY}`;
+    const leadBrandW = ctx.measureText(C.introLeadBrand).width;
+    ctx.font = `800 44px ${K.FONT_SANS}`;
+    const leadRestW = ctx.measureText(C.introLeadRest).width;
+    const leadW = leadBrandW + leadRestW;
+    const rightW = Math.max(titleW, subW, leadW);
+    ctx.restore();
+
+    const GAP = 72;
+    const left0 = (W - (layoutNumW + GAP + rightW)) / 2;
+    const rx = left0 + layoutNumW + GAP;
+
+    // 2. Optical blur-up exit (T = 3.00 -> 3.42) applied ONLY to intro typography
+    const ex = E.inQuart(inv(3.00, 3.42, T));
+    const introAlpha = 1 - ex;
+
+    if (introAlpha > 0.01) {
+      ctx.save();
+      if (ex > 0.015) ctx.filter = `blur(${(ex * 12).toFixed(1)}px)`;
+      ctx.globalAlpha = introAlpha;
+
+      // Optional Top Brand Lockup (custom logo image + wordmark, or clean minimal pill) + mint hook
+      const hkIn = E.outCubic(inv(0.05, 0.36, T));
+      if (hkIn > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = introAlpha * hkIn;
+        ctx.translate(0, lerp(22, 0, hkIn) - ex * 40);
+
+        // 2a. Optional horizontal logo + wordmark lockup centered at top
+        if (TOP_LOGO && TOP_LOGO.naturalWidth) {
+          const logoPop = Math.max(0, spring(T - 0.04, { k: 250, c: 18 }));
+          const logoH = 78;
+          const logoW = Math.round(logoH * (TOP_LOGO.naturalWidth / TOP_LOGO.naturalHeight));
+          const wmText = String(C.topLogoText || '').trim();
+          const wmFont = `700 64px ${K.FONT_DISPLAY}`;
+          const lockGap = wmText ? 22 : 0;
+
+          ctx.save();
+          ctx.font = wmFont;
+          const wmW = wmText ? ctx.measureText(wmText).width : 0;
+          const totalLockW = logoW + lockGap + wmW;
+          const lockX0 = (W - totalLockW) / 2;
+          const logoCx = lockX0 + logoW / 2;
+          const lcy = 128;
+
+          const halo = ctx.createRadialGradient(logoCx, lcy, 5, logoCx, lcy, 96);
+          halo.addColorStop(0, 'rgba(59, 130, 246, 0.24)');
+          halo.addColorStop(0.55, 'rgba(16, 185, 129, 0.08)');
+          halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = halo;
+          ctx.beginPath();
+          ctx.arc(logoCx, lcy, 96, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.save();
+          ctx.translate(logoCx, lcy);
+          ctx.scale(logoPop, logoPop);
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+          ctx.shadowBlur = 20;
+          ctx.shadowOffsetY = 5;
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(TOP_LOGO, -logoW / 2, -logoH / 2, logoW, logoH);
+          ctx.restore();
+
+          if (wmText) {
+            ctx.save();
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.68)';
+            ctx.shadowBlur = 18;
+            ctx.shadowOffsetY = 4;
+            ctx.fillStyle = '#f8fafc';
+            ctx.font = wmFont;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(wmText, lockX0 + logoW + lockGap, lcy + 4);
+            ctx.restore();
+          }
+
+          ctx.restore();
+        } else if (C.topLogoText) {
+          const badge = String(C.topLogoText).trim();
+          ctx.save();
+          ctx.font = `700 20px ${K.FONT_DISPLAY}`;
+          const track = 5;
+          const bw = ctx.measureText(badge).width + Math.max(0, badge.length - 1) * track + 60;
+          const bh = 42;
+          const bx = (W - bw) / 2;
+          const by = 114;
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+          ctx.fill(K.roundRectPath(bx, by, bw, bh, 21));
+          ctx.strokeStyle = 'rgba(74, 222, 128, 0.38)';
+          ctx.lineWidth = 1.4;
+          ctx.stroke(K.roundRectPath(bx, by, bw, bh, 21));
+          ctx.fillStyle = 'rgba(248, 250, 252, 0.92)';
+          K.drawTrackingText(ctx, badge, W / 2, by + 28, track, 'center');
+          ctx.restore();
+        }
+
+        // 2b. Mint hook right underneath (y = 252): 一句话 就能做出这样的动效
+        ctx.font = `900 56px ${K.FONT_SANS}`;
+        const wA = ctx.measureText(C.hookAccent).width;
+        ctx.font = `700 40px ${K.FONT_SANS}`;
+        const wB = ctx.measureText(C.hookRest).width;
+        const hGap = 18;
+        const hx0 = (W - (wA + hGap + wB)) / 2;
+
+        if (T < 1.75) {
+          ctx.shadowColor = 'rgba(0,0,0,0.65)';
+          ctx.shadowBlur = 18;
+        }
+        ctx.textAlign = 'left';
+        ctx.fillStyle = MINT;
+        ctx.font = `900 56px ${K.FONT_SANS}`;
+        ctx.fillText(C.hookAccent, hx0, 252);
+
+        ctx.fillStyle = 'rgba(244,242,238,0.94)';
+        ctx.font = `700 40px ${K.FONT_SANS}`;
+        ctx.fillText(C.hookRest, hx0 + wA + hGap, 249);
+        ctx.restore();
+      }
+
+      // Giant counter -> glides left to anchor asymmetric Swiss lockup
+      const showNum = T >= 0.25;
+      if (showNum) {
+        const lockK = E.inOutQuart(inv(1.82, 2.24, T));
+        const numCx = lerp(960, left0 + layoutNumW / 2, lockK);
+        const punch = T >= 1.75 ? 1 + 0.14 * Math.exp(-(T - 1.75) * 9) : 1 + 0.05 * Math.exp(-cutPhase * 6);
+        const numCol = T >= 1.75 ? INK_CREAM : curCut.style.accent;
+
+        ctx.save();
+        ctx.translate(numCx, 596 - ex * 110);
+        ctx.scale(punch, punch);
+        ctx.fillStyle = numCol;
+        ctx.font = `900 320px ${K.FONT_DISPLAY}`;
+        ctx.textAlign = 'center';
+        ctx.fillText(numStr, 0, 0);
+        ctx.restore();
+
+        // Borderless short style name under counter during flash phase (clears at impact 1.75s)
+        const nameFade = T < 1.75 ? 1 - inv(1.66, 1.75, T) : 0;
+        if (T >= 0.25 && nameFade > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = introAlpha * nameFade;
+          ctx.fillStyle = INK_CREAM;
+          ctx.font = `800 54px ${K.FONT_SANS}`;
+          ctx.textAlign = 'center';
+          ctx.fillText(curCut.style.name, 960, 716);
+          ctx.restore();
+        }
+      }
+
+      // Right asymmetric lockup (lead brand + giant count + title + subtitle)
+      if (T >= 1.92) {
+        const tyOff = -ex * 65;
+
+        // Masked lead headline
+        const lIn = E.outQuart(inv(1.92, 2.38, T));
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(rx - 10, 326 + tyOff, rightW + 40, 72);
+        ctx.clip();
+        ctx.textAlign = 'left';
+        ctx.fillStyle = MINT;
+        ctx.font = `900 48px ${K.FONT_DISPLAY}`;
+        ctx.fillText(C.introLeadBrand, rx, 384 + (1 - lIn) * 76 + tyOff);
+        ctx.fillStyle = INK_CREAM;
+        ctx.font = `800 44px ${K.FONT_SANS}`;
+        ctx.fillText(C.introLeadRest, rx + leadBrandW, 383 + (1 - lIn) * 76 + tyOff);
+        ctx.restore();
+
+        // Masked main headline: "种动态视频"
+        const tIn = E.outQuart(inv(1.98, 2.44, T));
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(rx - 10, 398 + tyOff, rightW + 40, 136);
+        ctx.clip();
+        ctx.fillStyle = INK_CREAM;
+        ctx.font = `900 112px ${K.FONT_SANS}`;
+        ctx.textAlign = 'left';
+        ctx.fillText(C.introTitle, rx, 512 + (1 - tIn) * 140 + tyOff);
+        ctx.restore();
+
+        // Masked subtitle: "每一帧，都是代码算出来的"
+        const sIn = E.outQuart(inv(2.24, 2.70, T));
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(rx - 10, 542 + tyOff, rightW + 40, 62);
+        ctx.clip();
+        ctx.fillStyle = 'rgba(244,242,238,0.68)';
+        ctx.font = `500 38px ${K.FONT_SANS}`;
+        K.drawTrackingText(ctx, C.introSub, rx, 588 + (1 - sIn) * 64 + tyOff, 2.5, 'left');
+        ctx.restore();
+      }
+
+      ctx.filter = 'none';
+      ctx.restore();
+    }
+
+    // 3. Minimal solid colored dots row (rx aligned, 2 rows when n > 20); Dot #0 launches into Window 0!
+    const dotRows = n > 20 ? 2 : 1;
+    const dotCols = dotRows === 2 ? Math.ceil(n / 2) : n;
+    const dotY0 = dotRows === 2 ? 644 : 656;
+    const dx0 = rx + 8;
+    const dotStep = dotRows === 2 ? Math.min(30, Math.floor(540 / Math.max(1, dotCols - 1))) : (n > 16 ? 18 : n > 11 ? 25 : 28);
+    const dotR = dotRows === 2 ? 6.5 : (n > 16 ? 6 : n > 11 ? 7 : 8);
+    const dotStag = n > 20 ? 0.52 / Math.max(1, n - 1) : (n > 11 ? 0.03 : 0.04);
+    const dotShrinkStag = n > 20 ? 0.28 / Math.max(1, n - 1) : (n > 11 ? 0.014 : 0.02);
+    for (let i = 0; i < n; i++) {
+      const kSp = spring(T - 2.50 - i * dotStag, { k: 300, c: 16 });
+      if (kSp <= 0) continue;
+      if (i === 0 && T > 3.35) continue;
+      const shrink = i === 0 ? 0 : E.inBack(inv(3.28 + i * dotShrinkStag, 3.55 + i * dotShrinkStag, T));
+      const sc = Math.max(0, kSp) * (1 - shrink);
+      if (sc <= 0.02) continue;
+
+      const rIdx = dotRows === 2 && i >= dotCols ? 1 : 0;
+      const cIdx = rIdx === 0 ? i : i - dotCols;
+
+      ctx.save();
+      ctx.translate(dx0 + cIdx * dotStep, dotY0 + rIdx * 26);
+      ctx.scale(sc, sc);
+      ctx.fillStyle = STYLES[i].accent;
+      ctx.beginPath();
+      ctx.arc(0, 0, dotR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Overlapping Info Panel #0 ALREADY enters at T > T_INTRO - PIN (3.25s)!
+    if (T > T_INTRO - PIN - 0.02) {
+      drawInfoPanel(0, T - T_INTRO);
+    }
+
+    // Ball #0 gravitational launch from (dx0, dotY0) -> winC(0) (688, 540) at T = 4.00
+    if (T > 3.35) {
+      const D = 4.0 - 3.35;
+      const s = T - 3.35;
+      const g = 5800;
+      const xb = winC(0).x;
+      const v0 = (540 - dotY0 - 0.5 * g * D * D) / D;
+      const x = lerp(dx0, xb, E.inOutSine(clamp(s / D)));
+      const y = dotY0 + v0 * s + 0.5 * g * s * s;
+      const grow = E.outBack(inv(3.35, 3.56, T), 2.0);
+      const R = lerp(8, BR, grow);
+      const skinOn = T > 3.62;
+      const pop = skinOn ? 1 + 0.30 * Math.exp(-(T - 3.62) / 0.07) : 1;
+
+      floorShadow(x, y, 0.65);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale((R / BR) * pop, (R / BR) * pop);
+      if (skinOn) {
+        CineBalls.draw(ctx, STYLES[0].skin, BR, T, STYLES[0].accent);
+      } else {
+        ctx.fillStyle = STYLES[0].accent;
+        ctx.beginPath();
+        ctx.arc(0, 0, BR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  function renderOutro(to, T) {
+    const n = STYLES.length;
+    // Use 2 balanced rows (15+15 for 30 styles) to frame circular avatar on top + brand logo & CTA on bottom
+    const rows = n > 11 ? 2 : 1;
+    const rowCounts = rows === 2 ? [Math.ceil(n / 2), n - Math.ceil(n / 2)] : [n];
+    const maxCols = Math.max(...rowCounts);
+    const gap = rows === 2
+      ? Math.min(118, Math.floor(1420 / Math.max(1, maxCols - 1)))
+      : (n <= 6 ? 138 : 104);
+    const chipR = n <= 6 ? 24 : maxCols >= 14 ? 19 : 21;
+    const inStag = n > 22 ? 0.82 / Math.max(1, n - 1) : (rows >= 2 ? 0.035 : 0.04);
+    const lblStag = n > 22 ? 0.85 / Math.max(1, n - 1) : (rows >= 2 ? 0.038 : 0.05);
+    const hopBase = n > 22 ? 1.50 : (rows >= 2 ? 1.45 : 1.55);
+    const hopStag = n > 22 ? 1.35 / Math.max(1, n - 1) : (rows >= 2 ? 0.06 : 0.08);
+    const hasAvatar = Boolean(CREATOR_AVATAR && CREATOR_AVATAR.naturalWidth);
+    const yShift = hasAvatar ? 0 : -42;
+    const rowYs = rows === 2 ? [486 + yShift, 574 + yShift] : [526 + yShift];
+
+    // 1. Optional Top Circular Creator Avatar with warm golden halo & ring (pass --set avatar="./your-avatar.png")
+    if (hasAvatar) {
+      const avA = E.outCubic(inv(0.05, 0.42, to));
+      const avPop = Math.max(0, spring(to - 0.06, { k: 240, c: 17 }));
+      if (avA > 0.01 && avPop > 0.01) {
+        const ax = W / 2;
+        const ay = 198;
+        const ar = 84;
+
+        ctx.save();
+        ctx.globalAlpha = avA;
+        const halo = ctx.createRadialGradient(ax, ay, ar * 0.65, ax, ay, ar * 1.78);
+        halo.addColorStop(0, 'rgba(251, 191, 36, 0.28)');
+        halo.addColorStop(0.55, 'rgba(245, 158, 11, 0.08)');
+        halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(ax, ay, ar * 1.78, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.translate(ax, ay);
+        ctx.scale(avPop, avPop);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(0, 0, ar, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        drawCoverImage(CREATOR_AVATAR, -ar, -ar, ar * 2, ar * 2, 1.02);
+        ctx.restore();
+
+        const ringGrad = ctx.createLinearGradient(-ar, -ar, ar, ar);
+        ringGrad.addColorStop(0, '#fef08a');
+        ringGrad.addColorStop(0.5, '#f59e0b');
+        ringGrad.addColorStop(1, '#d97706');
+        ctx.strokeStyle = ringGrad;
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, ar + 1.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 2. Fountain arc circular chips (solid colored circles + bold dark number + crisp label)
+    for (let i = 0; i < n; i++) {
+      let row = 0;
+      let col = i;
+      if (rows === 2 && col >= rowCounts[0]) {
+        col -= rowCounts[0];
+        row = 1;
+      }
+      const rowCount = rowCounts[row];
+      const W0 = 960 - ((rowCount - 1) * gap) / 2;
+      const tx = W0 + col * gap;
+      const ty = rowYs[row];
+
+      const k = E.outBack(inv(0.08 + i * inStag, 0.62 + i * inStag, to), 1.35);
+      if (k <= 0.01) continue;
+      const x = lerp(960, tx, k);
+      const y = lerp(540, ty, k) - Math.sin(Math.PI * clamp(k)) * 88;
+      const waveT = to - (hopBase + i * hopStag);
+      const hop = waveT > 0 && waveT < 0.45 ? Math.max(0, Math.sin((waveT / 0.45) * Math.PI)) * 16 : 0;
+      const sc = to < 0.08 ? 0 : lerp(0.32, 1, clamp(k * 1.45));
+
+      ctx.save();
+      ctx.translate(x, y - hop);
+      ctx.scale(sc, sc);
+      ctx.fillStyle = STYLES[i].accent;
+      ctx.beginPath();
+      ctx.arc(0, 0, chipR, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = BG_DARK;
+      ctx.font = `800 ${n <= 6 ? 18 : 14}px ${K.FONT_DISPLAY}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(pad2(i + 1), 0, n <= 6 ? 6 : 5);
+
+      const lblA = E.outCubic(inv(0.35 + i * lblStag, 0.75 + i * lblStag, to));
+      if (lblA > 0.01) {
+        ctx.globalAlpha = lblA;
+        ctx.fillStyle = 'rgba(244,242,238,0.68)';
+        ctx.font = `500 ${n <= 6 ? 15 : 12}px ${K.FONT_SANS}`;
+        ctx.fillText(STYLES[i].name, 0, n <= 6 ? 48 : 37);
+      }
+      ctx.restore();
+    }
+
+    // 3. Masked main question
+    {
+      const p = E.outQuart(inv(0.26, 0.76, to));
+      const baseY = 398 + yShift;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 294 + yShift, W, 130);
+      ctx.clip();
+      ctx.fillStyle = INK_CREAM;
+      const qSize = K.fitTextSize(ctx, C.outroTitle, 1400, 86, 900, K.FONT_SANS, 54);
+      ctx.font = `900 ${qSize}px ${K.FONT_SANS}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(C.outroTitle, W / 2, baseY + (1 - p) * 130);
+      ctx.restore();
+    }
+
+    // 4. Optional Creator Brand Logo (pass --set outroLogo="./your-logo.png") or clean typography fallback
+    if (CREATOR_LOGO && CREATOR_LOGO.naturalWidth) {
+      const lp = E.outQuart(inv(0.76, 1.24, to));
+      if (lp > 0.01) {
+        const lh = 66;
+        const lw = Math.round(lh * (CREATOR_LOGO.naturalWidth / CREATOR_LOGO.naturalHeight));
+        const lcy = 708 + yShift * 0.4;
+        ctx.save();
+        ctx.globalAlpha = clamp(lp * 1.25);
+        ctx.translate(W / 2, lcy + (1 - lp) * 28);
+        ctx.shadowColor = 'rgba(0,0,0,0.52)';
+        ctx.shadowBlur = 16;
+        ctx.shadowOffsetY = 4;
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(CREATOR_LOGO, -lw / 2, -lh / 2, lw, lh);
+        ctx.restore();
+      }
+    } else if (C.outroBrand) {
+      const lp = E.outQuart(inv(0.76, 1.24, to));
+      if (lp > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = clamp(lp * 1.25);
+        ctx.translate(W / 2, 706 + yShift * 0.4 + (1 - lp) * 24);
+        ctx.fillStyle = 'rgba(244, 242, 238, 0.90)';
+        ctx.font = `700 42px ${K.FONT_SANS}`;
+        K.drawTrackingText(ctx, C.outroBrand, 0, 12, 8, 'center');
+        ctx.restore();
+      }
+    }
+
+    // 5. Call-to-action pill banner (customizable via --set outroSub="...")
+    if (C.outroSub) {
+      const p = E.outQuart(inv(1.06, 1.54, to));
+      if (p > 0.01) {
+        const cy = 816 + yShift * 0.4;
+        const font = `600 32px ${K.FONT_SANS}`;
+        const track = 1.4;
+        ctx.save();
+        ctx.globalAlpha = clamp(p * 1.25);
+        ctx.translate(0, (1 - p) * 26);
+        ctx.font = font;
+        const chars = Array.from(String(C.outroSub || ''));
+        const tw = ctx.measureText(C.outroSub).width + Math.max(0, chars.length - 1) * track;
+        const pillW = Math.min(1680, Math.round(tw + 76));
+        const pillH = 60;
+        const pillX = (W - pillW) / 2;
+        const pillY = cy - pillH / 2;
+
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+        ctx.fill(K.roundRectPath(pillX, pillY, pillW, pillH, 30));
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.36)';
+        ctx.lineWidth = 1.6;
+        ctx.stroke(K.roundRectPath(pillX, pillY, pillW, pillH, 30));
+
+        ctx.fillStyle = 'rgba(248, 246, 240, 0.94)';
+        ctx.font = font;
+        K.drawTrackingText(ctx, C.outroSub, W / 2, cy + 11, track, 'center');
+        ctx.restore();
+      }
+    }
+
+    // 6. Closing signature tracking inward (y = 930)
+    const sg = E.outCubic(inv(1.55, 2.30, to));
+    if (sg > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = sg;
+      ctx.fillStyle = 'rgba(244,242,238,0.48)';
+      ctx.font = `700 19px ${K.FONT_DISPLAY}`;
+      K.drawTrackingText(ctx, C.outroSign, W / 2, 930, lerp(24, 12, sg), 'center');
+      ctx.restore();
+    }
+
+    // Pure black fade out
+    const blackA = E.inOutCubic(inv(T_OUTRO - 0.85, T_OUTRO, to));
+    if (blackA > 0.005) {
+      ctx.fillStyle = `rgba(0,0,0,${blackA})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
+
+  Cine.scene({
+    title: 'Kinetic Showcase Reel',
+    duration: TOTAL_DUR,
+    fps: FPS,
+    fonts: [`900 100px ${K.FONT_SANS}`, `900 100px ${K.FONT_DISPLAY}`, `600 18px ${K.FONT_DISPLAY}`],
+    async setup() {
+      makeOffscreenAssets();
+      const catResp = await fetch('../docs/catalog.json');
+      const catalog = await catResp.json();
+
+      STYLES = await Promise.all(
+        IDS.map(async (id, i) => {
+          const cat = catalog.find((c) => c.id === id) || { id, slug: 'unknown', name: `风格 ${id}`, nameEn: `STYLE ${id}`, description: '', palette: ['#0c0d11', '#38bdf8'] };
+          let meta = {};
+          try {
+            const mResp = await fetch(`../styles/${cat.id}-${cat.slug}/meta.json`);
+            if (mResp.ok) meta = await mResp.json();
+          } catch (_) {}
+
+          const ov = SHOWCASE_META_BY_SLUG[cat.slug] || {};
+          const pal = meta.palette || cat.palette || ['#0c0d11', '#38bdf8'];
+          const fps = meta.fps || 30;
+          const dur = meta.duration || 10;
+
+          return {
+            index: i,
+            id,
+            slug: cat.slug,
+            name: ov.name || meta.name || cat.name,
+            en: ov.en || meta.nameEn || cat.nameEn,
+            accent: ov.accent || pal[1] || '#38bdf8',
+            skin: ov.skin || meta.audioProfile || 'default',
+            desc: ov.desc || meta.description || cat.description,
+            tags: ov.tags || meta.tags || [],
+            palette: pal,
+            heroFrames: ov.heroFrames || [90, 175, 250],
+            clipStart: CLIP_STARTS_BY_SLUG[cat.slug] ?? 0.0,
+            fps,
+            dur,
+            framesTotal: Math.round(dur * fps),
+          };
+        })
+      );
+
+      // Build rapid-fire action cuts (cap at 15 evenly sampled styles when >15 to sync with intro_ticks_15 & avoid strobe)
+      HOOK_CUTS = [];
+      const cutCount = STYLES.length >= 15 ? 15 : STYLES.length >= 10 ? STYLES.length : 12;
+      for (let i = 0; i < cutCount; i++) {
+        const idx = STYLES.length > cutCount ? Math.floor((i * STYLES.length) / cutCount) : (i % STYLES.length);
+        const st = STYLES[idx];
+        const pass = STYLES.length > cutCount ? 0 : Math.floor(i / STYLES.length);
+        const f = st.heroFrames[pass % st.heroFrames.length];
+        HOOK_CUTS.push({ style: st, frame: f });
+      }
+
+      // Preload optional user-supplied brand images + intro hero frames + clipStart frame of Style 01
+      [TOP_LOGO, CREATOR_AVATAR, CREATOR_LOGO, WM_LOGO] = await Promise.all([
+        C.topLogo ? loadImg(C.topLogo) : Promise.resolve(null),
+        C.avatar ? loadImg(C.avatar) : Promise.resolve(null),
+        C.outroLogo ? loadImg(C.outroLogo) : Promise.resolve(null),
+        C.wmLogo ? loadImg(C.wmLogo) : Promise.resolve(null),
+      ]);
+      await Promise.all([
+        ...HOOK_CUTS.map((c) => loadImg(frameUrl(c.style.id, c.frame, c.style.framesTotal))),
+        loadImg(frameUrl(STYLES[0].id, Math.round((STYLES[0].clipStart || 0) * STYLES[0].fps), STYLES[0].framesTotal)),
+      ]);
+    },
+    async render(T) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(Cine.RS, 0, 0, Cine.RS, 0, 0);
+
+      const n = STYLES.length;
+      if (T < T_INTRO) {
+        await renderIntro(T);
+        drawHeader(T, -1, 0);
+        drawCornerWatermark(T);
+        return;
+      }
+
+      const tb = T - T_INTRO;
+      const k = Math.floor(tb / T_BLOCK);
+      const t = tb - k * T_BLOCK;
+
+      if (k >= n) {
+        const to = tb - n * T_BLOCK;
+        const last = STYLES[n - 1];
+        drawBG({ accent: last.accent, cx: winC(n - 1).x }, { accent: '#38bdf8', cx: 960, a: 0.6 }, E.outCubic(inv(0, 1.0, to)), 960, 540);
+        const OUT = { skin: last.skin, accent: last.accent, palette: STYLES.map((s) => s.accent) };
+        drawTransition(last, OUT, winC(n - 1).x, 960, 540, to, T);
+        renderOutro(to, T);
+        drawHeader(T, n, 0);
+        drawCornerWatermark(T);
+        return;
+      }
+
+      const m = STYLES[k];
+      const cx = winC(k).x;
+      const prev = k > 0 ? { accent: STYLES[k - 1].accent, cx: winC(k - 1).x } : { accent: STYLES[0].accent, cx: 960, a: 0.65 };
+      drawBG(prev, { accent: m.accent, cx }, E.outCubic(inv(0, 1.0, t)), cx, 540);
+
+      // Video frame loading & iris reveal/collapse (collapses at t = 8.72..9.02 -> tau = -1.28..-0.98)
+      let r = RMAX;
+      if (t < 0.50) r = lerp(BR, RMAX, E.outCubic(inv(0, 0.50, t)));
+      if (t > T_BLOCK + TT.C0) r = lerp(RMAX, BR, E.inCubic(inv(T_BLOCK + TT.C0, T_BLOCK + TT.C1, t)));
+      if (t < T_BLOCK + TT.C1) {
+        const im = await loadImg(frameUrl(m.id, (m.clipStart + t) * m.fps, m.framesTotal));
+        drawWin(im, k, r);
+      }
+
+      // Active panel + early-sliding next panel (PIN = 0.75s)
+      drawInfoPanel(k, t);
+      if (k + 1 < n && t > T_BLOCK - PIN - 0.02) {
+        drawInfoPanel(k + 1, t - T_BLOCK);
+      }
+
+      // Incoming transition tail (landing shockwave + ball growth-fadeout)
+      if (t < 0.90) {
+        if (k > 0) {
+          drawTransition(STYLES[k - 1], m, winC(k - 1).x, cx, 540, t, T);
+        } else if (t < 0.55) {
+          const kk = E.outCubic(inv(0, 0.55, t));
+          ctx.save();
+          ctx.strokeStyle = K.rgba(m.accent, 0.85 * (1 - kk));
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(cx, 540, BR + 230 * kk, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+
+          const al = 1 - inv(0.05, 0.24, t);
+          if (al > 0.01) {
+            drawBallAt(
+              m.skin,
+              cx,
+              540,
+              1 + 0.25 * Math.exp(-Math.pow(t / 0.04, 2)),
+              1 - 0.28 * Math.exp(-Math.pow(t / 0.04, 2)),
+              0,
+              al,
+              T,
+              1 + inv(0, 0.24, t) * 0.6,
+              m.accent
+            );
+          }
+        }
+      }
+
+      // Outgoing transition (double-bounce & skin morph across TT)
+      const tau = t - T_BLOCK;
+      if (tau > TT.C0 - 0.1) {
+        const b = k + 1 < n ? STYLES[k + 1] : { skin: m.skin, accent: m.accent, palette: STYLES.map((s) => s.accent) };
+        const xb = k + 1 < n ? winC(k + 1).x : 960;
+        drawTransition(m, b, cx, xb, 540, tau, T);
+      }
+
+      drawHeader(T, k, t);
+      drawCornerWatermark(T);
+    },
+  });
+})();
+</script>
+</body>
+</html>

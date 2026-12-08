@@ -1,0 +1,24 @@
+{
+  "id": "02",
+  "slug": "pop-comic",
+  "name": "波普网点分镜",
+  "nameEn": "Pop-Art Halftone Multi-Panel Comic & Page Curl",
+  "category": "热点盘点 / 知识拆解 / 节奏混剪",
+  "description": "红黄蓝三原色苯戴网点与速度线齐发，四格斜切分镜逐一拍入画面，黄金爆发页随后掀起三维卷角页转场收尾。",
+  "tags": [
+    "苯戴网点",
+    "四格分镜",
+    "三维翻页"
+  ],
+  "palette": [
+    "#e8222c",
+    "#ffd600",
+    "#005cd2",
+    "#faf4e4"
+  ],
+  "duration": 6,
+  "fps": 30,
+  "mb": 4,
+  "shutter": 0.5,
+  "audioProfile": "comic"
+}

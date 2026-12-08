@@ -1,0 +1,24 @@
+{
+  "id": "01",
+  "slug": "candy-3d",
+  "name": "糖果玻璃骨牌焦散",
+  "nameEn": "Domino Caustics Studio",
+  "category": "品牌电商 / 3C 美学",
+  "description": "镀金钢球滚落触发六色透明琉璃骨牌连锁倾倒，在暖白地面投出彩虹焦散。",
+  "tags": [
+    "连锁骨牌",
+    "彩色焦散",
+    "棚拍光追"
+  ],
+  "palette": [
+    "#ebe3dc",
+    "#f43f5e",
+    "#06b6d4",
+    "#f59e0b"
+  ],
+  "duration": 10,
+  "fps": 30,
+  "mb": 3,
+  "shutter": 0.45,
+  "audioProfile": "candy"
+}

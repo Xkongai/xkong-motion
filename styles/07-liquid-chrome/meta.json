@@ -1,0 +1,24 @@
+{
+  "id": "07",
+  "slug": "liquid-chrome",
+  "name": "高速摄影液态铬金",
+  "nameEn": "Bullet-Time Liquid Chrome & 24K Gold",
+  "category": "商业财经 / 科技发布会",
+  "description": "Float16 HDR 光线步进与二次光线追踪反射：1000fps 子弹时间皇冠水花、黑旗负补光对比、液态铬金与 24K 黄金熔聚升华。",
+  "tags": [
+    "HDR 二次反射",
+    "子弹时间水花",
+    "景深与辉光"
+  ],
+  "palette": [
+    "#05050a",
+    "#e5e7eb",
+    "#fbbf24",
+    "#7c3aed"
+  ],
+  "duration": 10,
+  "fps": 30,
+  "mb": 6,
+  "shutter": 0.5,
+  "audioProfile": "chrome"
+}

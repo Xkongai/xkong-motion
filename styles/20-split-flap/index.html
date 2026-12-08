@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>20 · 机械翻牌巨幕 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, inv, win, E } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    topBarL: 'TERMINAL 01 // DEPARTURES',
+    topBarR: 'BOARDING · 准点发车',
+    header: 'SOLARI EXPRESS · 思想航站楼',
+    r4: 'DEEP WORK 深度专注', s4: '94.2',
+    r3: 'AESTHETIC 审美复利', s3: '96.5',
+    r2: 'SYSTEMS   系统思维', s2: '98.1',
+    r1: 'CREATOR   独立创造', s1: '99.8★',
+    footer: 'GATE 01 · ON TIME ★',
+    kicker: 'TERMINAL DISPATCH · 趋势航站楼',
+    title: '思想航站楼',
+    sub: '每周准点启航 · 带你看清趋势坐标',
+    brand: '',
+  });
+
+  const stage = Cine.makeStage('#e9e1cf');
+  const { ctx } = Cine.canvas2d(stage, 1);
+
+  const COLS = 24;
+  const ROWS = 8;
+  const BOARD_X = 64;
+  const BOARD_Y = 128;
+  const BOARD_W = W - 128;
+  const BOARD_H = H - 176;
+  const PAD_X = BOARD_X + 28;
+  const PAD_Y = BOARD_Y + 26;
+  const CELL_PITCH_X = (BOARD_W - 56) / COLS;
+  const CELL_PITCH_Y = (BOARD_H - 52) / ROWS;
+  const CW = Math.floor(CELL_PITCH_X * 0.90);
+  const CH = Math.floor(CELL_PITCH_Y * 0.86) - (Math.floor(CELL_PITCH_Y * 0.86) % 2);
+
+  const FLIP_DUR = 0.08;
+  const LATIN_POOL = 'ABCDEFGHJKLMNPQRSTUVWXYZ0123456789+-.*';
+  const CJK_POOL = '思想航站楼趋势坐标深度创造系统审美视野每周启航';
+
+  const T_ROW1_LAND = 2.36;
+  const T_WAVE = 2.94;
+  const T_LAND = 4.02;
+
+  let CELLS = new Map();
+  let CELL_CACHE = new Map();
+  let HERO_CANVAS = null;
+  let HERO_TILES = new Map();
+  let BLANK_CELL = null;
+
+  function cellXY(r, c) {
+    return {
+      x: PAD_X + c * CELL_PITCH_X + (CELL_PITCH_X - CW) * 0.5,
+      y: PAD_Y + r * CELL_PITCH_Y + (CELL_PITCH_Y - CH) * 0.5,
+    };
+  }
+
+  function makeCellBitmap(ch, style) {
+    const key = `${ch || '_'}_${style}`;
+    if (CELL_CACHE.has(key)) return CELL_CACHE.get(key);
+
+    const cv = document.createElement('canvas');
+    cv.width = CW;
+    cv.height = CH;
+    const g = cv.getContext('2d');
+
+    const palettes = {
+      blank: { top: '#2b303c', bot: '#222630', fg: '#94a3b8' },
+      ivory: { top: '#fffdf7', bot: '#f2ead9', fg: '#14151a' },
+      gold: { top: '#ffd166', bot: '#ffb703', fg: '#14151a' },
+      red: { top: '#ef4444', bot: '#dc2626', fg: '#ffffff' },
+      blue: { top: '#3b82f6', bot: '#2563eb', fg: '#ffffff' },
+      green: { top: '#22c55e', bot: '#16a34a', fg: '#ffffff' },
+      header: { top: '#ffb703', bot: '#f59e0b', fg: '#14151a' },
+      dim: { top: '#334155', bot: '#1e293b', fg: '#fde047' },
+      hero: { top: '#fffdf7', bot: '#f2ead9', fg: '#14151a' },
+      hero_on: { top: '#ffd166', bot: '#ffb703', fg: '#14151a' },
+    };
+    const pal = palettes[style] || palettes.blank;
+
+    g.clip(K.roundRectPath(0, 0, CW, CH, 8));
+    g.fillStyle = pal.top;
+    g.fillRect(0, 0, CW, CH * 0.5);
+    g.fillStyle = pal.bot;
+    g.fillRect(0, CH * 0.5, CW, CH * 0.5);
+
+    if (ch && ch !== ' ') {
+      g.fillStyle = pal.fg;
+      const isCJK = ch.charCodeAt(0) > 0x2e80 && ch !== '★';
+      const sz = isCJK ? Math.round(CH * 0.58) : Math.round(CH * 0.62);
+      g.font = isCJK ? `900 ${sz}px ${K.FONT_SANS}` : `900 ${sz}px ${K.FONT_MONO}`;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(ch, CW * 0.5, CH * 0.5 + 2);
+    }
+
+    const mid = CH * 0.5;
+    g.fillStyle = 'rgba(0,0,0,0.62)';
+    g.fillRect(0, mid - 1.5, CW, 3);
+    g.fillStyle = 'rgba(255,255,255,0.22)';
+    g.fillRect(0, mid + 1.5, CW, 1.5);
+    g.fillStyle = '#0f1117';
+    g.fillRect(0, mid - 5, 4, 10);
+    g.fillRect(CW - 4, mid - 5, 4, 10);
+
+    g.strokeStyle = 'rgba(0,0,0,0.45)';
+    g.lineWidth = 2;
+    g.stroke(K.roundRectPath(1, 1, CW - 2, CH - 2, 7));
+
+    CELL_CACHE.set(key, cv);
+    return cv;
+  }
+
+  function drawTerminalFrame(c, t) {
+    // Warm Architectural Champagne-Ivory & Brushed Brass Terminal Wall (High contrast!)
+    c.fillStyle = '#efe8d8';
+    c.fillRect(0, 0, W, H);
+
+    // Bold Vermilion & Amber Airport Header Strip
+    c.fillStyle = '#14151a';
+    c.fillRect(0, 0, W, 98);
+    c.fillStyle = '#ffb703';
+    c.fillRect(0, 92, W, 8);
+
+    // Blinking emerald departure status lamp
+    c.fillStyle = Math.sin(t * 7) > -0.3 ? '#22c55e' : '#15803d';
+    c.beginPath();
+    c.arc(92, 48, 12, 0, Math.PI * 2);
+    c.fill();
+
+    c.fillStyle = '#ffb703';
+    c.font = `900 30px ${K.FONT_MONO}`;
+    c.textAlign = 'left';
+    c.fillText(C.topBarL, 122, 58);
+
+    c.fillStyle = '#e63946';
+    c.fill(K.roundRectPath(W - 390, 20, 326, 54, 12));
+    c.fillStyle = '#ffffff';
+    c.font = `900 24px ${K.FONT_SANS}`;
+    c.textAlign = 'center';
+    c.fillText(C.topBarR, W - 227, 55);
+
+    // Recessed Dark Gunmetal Solari Matrix Housing with Brushed Brass Bezel
+    c.fillStyle = '#0b0d12';
+    c.fill(K.roundRectPath(BOARD_X + 10, BOARD_Y + 10, BOARD_W, BOARD_H, 24));
+    c.fillStyle = '#181b24';
+    c.fill(K.roundRectPath(BOARD_X, BOARD_Y, BOARD_W, BOARD_H, 24));
+    c.strokeStyle = '#d97706';
+    c.lineWidth = 6;
+    c.stroke(K.roundRectPath(BOARD_X, BOARD_Y, BOARD_W, BOARD_H, 24));
+    c.strokeStyle = '#14151a';
+    c.lineWidth = 3;
+    c.stroke(K.roundRectPath(BOARD_X - 4, BOARD_Y - 4, BOARD_W + 8, BOARD_H + 8, 28));
+  }
+
+  function renderHeroBoardContent(c) {
+    // Vibrant Sun-Gold, Cream & Vermilion Departure Poster inside the board!
+    const grad = c.createLinearGradient(BOARD_X, BOARD_Y, BOARD_X, BOARD_Y + BOARD_H);
+    grad.addColorStop(0, '#ffb703');
+    grad.addColorStop(0.55, '#fb923c');
+    grad.addColorStop(1, '#e63946');
+    c.fillStyle = grad;
+    c.fillRect(0, 0, W, H);
+
+    // Central Cream Departure Ticket Plaque so hero text is razor-sharp while outer border stays tactile split-flap tiles!
+    const px = 210, py = 236, pw = W - 420, ph = 656;
+    c.fillStyle = '#14151a';
+    c.fill(K.roundRectPath(px + 14, py + 14, pw, ph, 28));
+    c.fillStyle = '#fffdf7';
+    c.fill(K.roundRectPath(px, py, pw, ph, 28));
+    c.strokeStyle = '#14151a';
+    c.lineWidth = 7;
+    c.stroke(K.roundRectPath(px, py, pw, ph, 28));
+
+    // Ticket perforated side notches
+    c.fillStyle = '#fb923c';
+    c.beginPath(); c.arc(px, py + ph * 0.5, 24, -Math.PI / 2, Math.PI / 2); c.fill();
+    c.stroke();
+    c.beginPath(); c.arc(px + pw, py + ph * 0.5, 24, Math.PI / 2, Math.PI * 1.5); c.fill();
+    c.stroke();
+
+    c.fillStyle = '#e63946';
+    c.font = `900 24px ${K.FONT_MONO}`;
+    K.drawTrackingText(c, C.kicker, 960, 456, 4.5, 'center');
+
+    const tSz = K.fitTextSize(c, C.title, 1340, 146, 900, K.FONT_SANS, 64);
+    c.font = `900 ${tSz}px ${K.FONT_SANS}`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = '#ffb703';
+    c.fillText(C.title, 960 + 10, 586 + 10);
+    c.lineWidth = 10;
+    c.strokeStyle = '#14151a';
+    c.strokeText(C.title, 960, 586);
+    c.fillStyle = '#14151a';
+    c.fillText(C.title, 960, 586);
+
+    c.font = `900 34px ${K.FONT_SANS}`;
+    const sw = c.measureText(C.sub).width + 92;
+    c.fillStyle = '#14151a';
+    c.fill(K.roundRectPath(960 - sw / 2 + 6, 706 + 6, sw, 66, 16));
+    c.fillStyle = '#ffb703';
+    c.fill(K.roundRectPath(960 - sw / 2, 706, sw, 66, 16));
+    c.strokeStyle = '#14151a';
+    c.lineWidth = 4;
+    c.stroke(K.roundRectPath(960 - sw / 2, 706, sw, 66, 16));
+    c.fillStyle = '#14151a';
+    K.drawTrackingText(c, C.sub, 960, 748, 2.0, 'center');
+  }
+
+  function drawFlipCell(c, x, y, A, B, p) {
+    const mid = Math.floor(CH * 0.5);
+    c.drawImage(B, 0, 0, CW, mid, x, y, CW, mid);
+    c.drawImage(A, 0, mid, CW, CH - mid, x, y + mid, CW, CH - mid);
+
+    if (p < 0.5) {
+      const k = Math.max(0.04, Math.cos(p * Math.PI));
+      const hh = Math.max(1, mid * k);
+      c.drawImage(A, 0, 0, CW, mid, x, y + mid - hh, CW, hh);
+      c.fillStyle = `rgba(0,0,0,${(1 - k) * 0.45})`;
+      c.fillRect(x, y + mid - hh, CW, hh);
+    } else {
+      const k = Math.max(0.04, -Math.cos(p * Math.PI));
+      const hh = Math.max(1, mid * k);
+      c.drawImage(B, 0, mid, CW, CH - mid, x, y + mid, CW, hh);
+      const shH = Math.min(mid - hh, 14);
+      if (shH > 1) {
+        const sg = c.createLinearGradient(0, y + mid + hh, 0, y + mid + hh + shH);
+        sg.addColorStop(0, 'rgba(0,0,0,0.45)');
+        sg.addColorStop(1, 'rgba(0,0,0,0)');
+        c.fillStyle = sg;
+        c.fillRect(x, y + mid + hh, CW, shH);
+      }
+    }
+  }
+
+  function drawGoldBall(c, cx, cy, r) {
+    c.save();
+    c.beginPath();
+    c.arc(cx, cy, r, 0, Math.PI * 2);
+    c.clip();
+    const env = c.createLinearGradient(cx, cy - r, cx, cy + r);
+    env.addColorStop(0, '#ffffff');
+    env.addColorStop(0.28, '#fde047');
+    env.addColorStop(0.52, '#b45309');
+    env.addColorStop(0.84, '#ffb703');
+    env.addColorStop(1, '#fef9c3');
+    c.fillStyle = env;
+    c.fillRect(cx - r, cy - r, r * 2, r * 2);
+    c.restore();
+
+    c.save();
+    c.strokeStyle = '#14151a';
+    c.lineWidth = 4.5;
+    c.beginPath();
+    c.arc(cx, cy, r, 0, Math.PI * 2);
+    c.stroke();
+    c.restore();
+  }
+
+  Cine.scene({
+    title: '20 · 机械翻牌巨幕',
+    duration: 6,
+    fps: 30,
+    fonts: [`900 146px ${K.FONT_SANS}`, `900 58px ${K.FONT_MONO}`],
+    cues: [
+      { t: 0.06, sfx: 'flap_clatter', gain: 0.68, pan: 0 },
+      { t: 0.58, sfx: 'flap_clatter', gain: 0.74, pan: -0.2 },
+      { t: 1.10, sfx: 'flap_clatter', gain: 0.78, pan: 0.2 },
+      { t: 1.62, sfx: 'flap_clatter', gain: 0.82, pan: 0 },
+      { t: 2.36, sfx: 'lock_chime', gain: 0.92, pan: 0 },
+      { t: 2.94, sfx: 'flap_wave', gain: 0.90, pan: 0 },
+      { t: 4.02, sfx: 'orb_land', gain: 0.88, pan: 0 },
+    ],
+    setup() {
+      const rng = Cine.rng(2017);
+      BLANK_CELL = makeCellBitmap(null, 'blank');
+
+      const put = (row, col0, text, style, t0, spread = 0.02, minFlips = 3, maxFlips = 7) => {
+        const chars = Array.from(text);
+        for (let i = 0; i < chars.length; i++) {
+          const ch = chars[i];
+          if (ch === ' ' || col0 + i >= COLS) continue;
+          const n = minFlips + Math.floor(rng() * (maxFlips - minFlips));
+          const isCJK = ch.charCodeAt(0) > 0x2e80 && ch !== '★';
+          const pool = isCJK ? CJK_POOL : LATIN_POOL;
+          const seq = Array.from({ length: n }, () => pool[Math.floor(rng() * pool.length)]);
+          seq.push(ch);
+          CELLS.set(`${row},${col0 + i}`, {
+            row, col: col0 + i, ch, style,
+            t0: t0 + i * spread + rng() * 0.04,
+            seq,
+          });
+        }
+      };
+
+      put(0, 1, C.header, 'header', -0.15, 0.015, 3, 6);
+
+      const specs = [
+        { r: 5, rank: '04', rCol: 'blue', name: C.r4, stat: C.s4, t0: 0.48, hero: false },
+        { r: 4, rank: '03', rCol: 'green', name: C.r3, stat: C.s3, t0: 0.78, hero: false },
+        { r: 3, rank: '02', rCol: 'red', name: C.r2, stat: C.s2, t0: 1.08, hero: false },
+        { r: 2, rank: '01', rCol: 'gold', name: C.r1, stat: C.s1, t0: 1.46, hero: true },
+      ];
+      for (const sp of specs) {
+        const mn = sp.hero ? 7 : 4;
+        const mx = sp.hero ? 11 : 7;
+        put(sp.r, 1, sp.rank, sp.rCol, sp.t0, 0.01, mn, mx);
+        put(sp.r, 4, sp.name, sp.hero ? 'hero' : 'ivory', sp.t0, 0.020, mn, mx);
+        const sCol = COLS - Array.from(sp.stat).length - 1;
+        put(sp.r, sCol, sp.stat, sp.hero ? 'hero' : 'gold', sp.t0 + 0.08, 0.022, mn, mx);
+      }
+
+      put(7, 2, C.footer, 'dim', 0.85, 0.01, 2, 5);
+
+      const r1Cells = Array.from(CELLS.values()).filter((v) => v.row === 2).sort((a, b) => a.col - b.col);
+      for (let i = 0; i < r1Cells.length; i++) {
+        const v = r1Cells[i];
+        const land = T_ROW1_LAND - (r1Cells.length - 1 - i) * 0.025;
+        v.t0 = land - v.seq.length * FLIP_DUR;
+      }
+
+      HERO_CANVAS = document.createElement('canvas');
+      HERO_CANVAS.width = W;
+      HERO_CANVAS.height = H;
+      renderHeroBoardContent(HERO_CANVAS.getContext('2d'));
+
+      for (let r = 0; r < ROWS; r++) {
+        for (let col = 0; col < COLS; col++) {
+          const { x, y } = cellXY(r, col);
+          const tc = document.createElement('canvas');
+          tc.width = CW;
+          tc.height = CH;
+          const tg = tc.getContext('2d');
+          tg.clip(K.roundRectPath(0, 0, CW, CH, 8));
+          tg.drawImage(HERO_CANVAS, x, y, CW, CH, 0, 0, CW, CH);
+          const mid = CH * 0.5;
+          tg.fillStyle = 'rgba(0,0,0,0.32)';
+          tg.fillRect(0, mid - 1, CW, 2);
+          HERO_TILES.set(`${r},${col}`, tc);
+        }
+      }
+    },
+    render(t) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      const camZoom = t < 0.72 ? lerp(1.24, 1.0, E.outQuart(inv(0, 0.72, t))) : 1.0;
+
+      ctx.save();
+      if (camZoom > 1.001) {
+        ctx.translate(W * 0.5, H * 0.5);
+        ctx.scale(camZoom, camZoom);
+        ctx.translate(-W * 0.5, -H * 0.48);
+      }
+
+      drawTerminalFrame(ctx, t);
+
+      const innerPolish = win(t, 3.56, 0.28, E.inOutCubic);
+
+      for (let r = 0; r < ROWS; r++) {
+        for (let col = 0; col < COLS; col++) {
+          const key = `${r},${col}`;
+          const { x, y } = cellXY(r, col);
+          const v = CELLS.get(key);
+          const tw = T_WAVE + (col / COLS) * 0.42 + (r / ROWS) * 0.16;
+
+          const currentBitmap = (idx) => {
+            if (!v || idx < 0) return BLANK_CELL;
+            const ch = v.seq[Math.min(idx, v.seq.length - 1)];
+            const st = v.style === 'hero' && idx >= v.seq.length - 1 ? 'hero_on' : v.style;
+            return makeCellBitmap(ch, st);
+          };
+
+          if (t >= tw) {
+            const finalPre = v ? currentBitmap(v.seq.length - 1) : BLANK_CELL;
+            const tile = HERO_TILES.get(key);
+            const wp = clamp((t - tw) / 0.15);
+            if (wp >= 1) ctx.drawImage(tile, x, y);
+            else drawFlipCell(ctx, x, y, finalPre, tile, wp);
+          } else if (!v || t < v.t0) {
+            ctx.drawImage(BLANK_CELL, x, y);
+          } else {
+            const q = (t - v.t0) / FLIP_DUR;
+            const k = Math.floor(q);
+            if (k >= v.seq.length) {
+              ctx.drawImage(currentBitmap(v.seq.length - 1), x, y);
+            } else {
+              drawFlipCell(ctx, x, y, currentBitmap(k - 1), currentBitmap(k), q - k);
+            }
+          }
+        }
+      }
+
+      // Smoothly unify ONLY the central ticket plaque while keeping the outer ring of split-flap tiles alive & tactile!
+      if (innerPolish > 0.01 && HERO_CANVAS) {
+        ctx.save();
+        ctx.globalAlpha = innerPolish;
+        ctx.clip(K.roundRectPath(198, 224, W - 396, 684, 32));
+        ctx.drawImage(HERO_CANVAS, 0, 0);
+        ctx.restore();
+      }
+
+      if (t >= T_ROW1_LAND && t < T_WAVE) {
+        const sk = inv(T_ROW1_LAND, T_WAVE, t);
+        const sx = lerp(140, W - 140, sk);
+        const rowY = PAD_Y + 2.5 * CELL_PITCH_Y;
+        const sg = ctx.createRadialGradient(sx, rowY, 10, sx, rowY, 260);
+        sg.addColorStop(0, `rgba(255, 255, 255, ${0.46 * (1 - sk * 0.4)})`);
+        sg.addColorStop(1, 'rgba(255, 183, 3, 0)');
+        ctx.fillStyle = sg;
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      ctx.restore();
+
+      if (t >= 3.68) {
+        const dropK = clamp((t - 3.68) / (T_LAND - 3.68), 0, 1);
+        let by = 342;
+        if (dropK < 1) {
+          by = lerp(-110, 342, E.inCubic(dropK));
+        } else {
+          const tau = t - T_LAND;
+          by = 342 - (tau < 0.45 ? Math.abs(Math.sin(tau * 13)) * Math.exp(-tau * 8) * 26 : 0);
+        }
+        drawGoldBall(ctx, 960, by, 54);
+      }
+
+      if (!Cine.NOLABEL && C.brand) {
+        ctx.save();
+        ctx.globalAlpha = 0.6;
+        ctx.fillStyle = '#14151a';
+        ctx.font = `700 13px ${K.FONT_MONO}`;
+        K.drawTrackingText(ctx, C.brand, W - 36, H - 16, 1.5, 'right');
+        ctx.restore();
+      }
+    },
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>04 · 光学快门定格 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, inv, win, E, spring } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    lensSpec: 'CINE-OPTICS 1:1.4 / 35MM PRIME',
+    s1Focal: '35MM · f/2.0', s1Title: '极简几何构图',
+    s2Focal: '50MM · f/1.4', s2Title: '冷暖戏剧光影',
+    s3Focal: '85MM · f/1.2', s3Title: '决定性高光瞬间',
+    filmEdge: 'STUDIO 400D  ✦  01A          02A          03A',
+    lightboxTag: '5600K DAYLIGHT LOUPE TABLE',
+    kicker: 'OPTICAL STORYTELLING · 镜头美学',
+    title: '光影定格志',
+    sub: '三声快门锁定焦点 · 讲好每一帧故事',
+    brand: '',
+  });
+
+  const stage = Cine.makeStage('#18191e');
+  const { ctx } = Cine.canvas2d(stage, 1);
+
+  const T_IRIS_OPEN = 0.82;
+  const SHOTS = [
+    { t0: 0.78, tLock: 1.06, tSnap: 1.36, focal: C.s1Focal, label: C.s1Title, fx: 960, fy: 490 },
+    { t0: 1.42, tLock: 1.68, tSnap: 1.98, focal: C.s2Focal, label: C.s2Title, fx: 1080, fy: 510 },
+    { t0: 2.04, tLock: 2.30, tSnap: 2.60, focal: C.s3Focal, label: C.s3Title, fx: 860, fy: 460 },
+  ];
+  const T_LIGHTBOX = 2.74;
+
+  let PHOTO_FRAMES = [];
+
+  // Bake 3 vibrant, high-saturation photography scenes (1920x1080) used both live in viewfinder AND inside the 35mm film strip!
+  function bakePhotoScenes() {
+    const make = (drawFn) => {
+      const c = document.createElement('canvas');
+      c.width = W; c.height = H;
+      drawFn(c.getContext('2d'));
+      return c;
+    };
+
+    // Scene 1: Sunlit Mediterranean Cobalt Sky, Coral-Terracotta Geometric Wall & White Arch Stairway
+    const p1 = make((g) => {
+      g.fillStyle = '#1d4ed8';
+      g.fillRect(0, 0, W, H);
+      // Terracotta sunlit wall
+      g.fillStyle = '#ea580c';
+      g.beginPath();
+      g.moveTo(0, 180); g.lineTo(1320, 0); g.lineTo(1320, H); g.lineTo(0, H);
+      g.closePath(); g.fill();
+      // Diagonal architectural shadow
+      g.fillStyle = '#9a3412';
+      g.beginPath();
+      g.moveTo(0, 680); g.lineTo(860, 260); g.lineTo(860, H); g.lineTo(0, H);
+      g.closePath(); g.fill();
+      // Crisp sunlit white geometric arch + steps
+      g.fillStyle = '#fffdf7';
+      g.fillRect(680, 240, 560, 660);
+      g.fillStyle = '#2563eb';
+      g.beginPath();
+      g.arc(960, 490, 165, Math.PI, 0);
+      g.lineTo(1125, 900); g.lineTo(795, 900);
+      g.closePath(); g.fill();
+      // Bright yellow sun sphere inside arch
+      g.fillStyle = '#fde047';
+      g.beginPath(); g.arc(960, 490, 68, 0, Math.PI * 2); g.fill();
+    });
+
+    // Scene 2: Deep Emerald-Teal Studio + Diagonal Golden Window Sunbeam + Crimson Optical Glass Orb
+    const p2 = make((g) => {
+      const bg = g.createLinearGradient(0, 0, W, H);
+      bg.addColorStop(0, '#0f766e');
+      bg.addColorStop(1, '#111827');
+      g.fillStyle = bg;
+      g.fillRect(0, 0, W, H);
+
+      // Dramatic golden window light shaft
+      g.fillStyle = 'rgba(253, 224, 71, 0.30)';
+      g.beginPath();
+      g.moveTo(360, 0); g.lineTo(980, 0); g.lineTo(1640, H); g.lineTo(780, H);
+      g.closePath(); g.fill();
+
+      // Warm sandstone pedestal
+      g.fillStyle = '#f59e0b';
+      g.fillRect(920, 650, 320, 430);
+      g.fillStyle = '#b45309';
+      g.fillRect(1080, 650, 160, 430);
+
+      // Glowing crimson-amber focal sphere on pedestal
+      const og = g.createRadialGradient(1050, 480, 10, 1080, 510, 140);
+      og.addColorStop(0, '#ffffff');
+      og.addColorStop(0.35, '#fb7185');
+      og.addColorStop(0.75, '#e11d48');
+      og.addColorStop(1, '#881337');
+      g.fillStyle = og;
+      g.beginPath(); g.arc(1080, 510, 136, 0, Math.PI * 2); g.fill();
+    });
+
+    // Scene 3: Radiant Golden-Hour Horizon, Violet-Rose Clouds & Soaring Silhouette
+    const p3 = make((g) => {
+      const sky = g.createLinearGradient(0, 0, 0, H);
+      sky.addColorStop(0.0, '#6d28d9');
+      sky.addColorStop(0.45, '#ec4899');
+      sky.addColorStop(0.80, '#fbbf24');
+      sky.addColorStop(1.0, '#fef08a');
+      g.fillStyle = sky;
+      g.fillRect(0, 0, W, H);
+
+      g.fillStyle = '#fffbeb';
+      g.beginPath(); g.arc(860, 460, 175, 0, Math.PI * 2); g.fill();
+
+      // Layered mountain ridges
+      g.fillStyle = '#4c1d95';
+      g.beginPath();
+      g.moveTo(0, 760); g.lineTo(480, 590); g.lineTo(980, 720); g.lineTo(1520, 540); g.lineTo(W, 690);
+      g.lineTo(W, H); g.lineTo(0, H); g.closePath(); g.fill();
+
+      g.fillStyle = '#1e1b4b';
+      g.beginPath();
+      g.moveTo(0, 840); g.lineTo(660, 690); g.lineTo(1280, 810); g.lineTo(W, 720);
+      g.lineTo(W, H); g.lineTo(0, H); g.closePath(); g.fill();
+    });
+
+    return [p1, p2, p3];
+  }
+
+  function drawMechanicalIrisAndBarrel(c, openFrac, t) {
+    // openFrac: 0 = nearly closed pinhole (r=52), 1 = wide open past viewport (r=1180)
+    const apertureR = lerp(52, 1180, E.inOutQuart(openFrac));
+
+    // 8 Interlocking Gunmetal Aperture Blades around the polygonal opening!
+    if (apertureR < 1120) {
+      c.save();
+      c.translate(960, 540);
+      const blades = 8;
+      const twist = (1 - openFrac) * 0.65;
+      for (let i = 0; i < blades; i++) {
+        c.save();
+        c.rotate((i / blades) * Math.PI * 2 + twist);
+        // Each blade covers a half-plane tangent to radius apertureR
+        c.fillStyle = i % 2 === 0 ? '#1f232b' : '#272c36';
+        c.beginPath();
+        c.moveTo(apertureR, -1400);
+        c.lineTo(1600, -1400);
+        c.lineTo(1600, 1400);
+        c.lineTo(apertureR, 1400);
+        c.closePath();
+        c.fill();
+
+        c.strokeStyle = 'rgba(255,255,255,0.28)';
+        c.lineWidth = 3;
+        c.beginPath();
+        c.moveTo(apertureR, -900);
+        c.lineTo(apertureR, 900);
+        c.stroke();
+        c.restore();
+      }
+
+      // Anodized Silver-Chrome Outer Cinema Lens Bezel & Rotating F-Stop Ring
+      const ringR = apertureR + 280;
+      if (ringR < 1450) {
+        c.strokeStyle = '#e4e4e7';
+        c.lineWidth = 110;
+        c.beginPath(); c.arc(0, 0, ringR, 0, Math.PI * 2); c.stroke();
+
+        c.strokeStyle = '#18181b';
+        c.lineWidth = 6;
+        c.beginPath(); c.arc(0, 0, ringR - 55, 0, Math.PI * 2); c.stroke();
+        c.beginPath(); c.arc(0, 0, ringR + 55, 0, Math.PI * 2); c.stroke();
+
+        // Engraved f-stop numbers rotating on silver ring
+        const fStops = ['1.4', '2', '2.8', '4', '5.6', '8', '11', '16'];
+        c.save();
+        c.rotate(-openFrac * 0.8);
+        c.fillStyle = '#18181b';
+        c.font = `900 28px ${K.FONT_MONO}`;
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        for (let k = 0; k < fStops.length; k++) {
+          const a = (k / fStops.length) * Math.PI * 2 - Math.PI * 0.5;
+          c.save();
+          c.translate(Math.cos(a) * ringR, Math.sin(a) * ringR);
+          c.rotate(a + Math.PI * 0.5);
+          c.fillText(fStops[k], 0, 0);
+          c.restore();
+        }
+        c.restore();
+
+        // Red Leica index dot at 12 o'clock
+        c.fillStyle = '#ef4444';
+        c.beginPath(); c.arc(0, -(ringR - 36), 9, 0, Math.PI * 2); c.fill();
+      }
+
+      // Emerald & Magenta Multi-Coating Optical Lens Reflections!
+      c.globalCompositeOperation = 'screen';
+      const cg1 = c.createRadialGradient(-180, -160, 20, -180, -160, 420);
+      cg1.addColorStop(0, 'rgba(16, 185, 129, 0.42)');
+      cg1.addColorStop(1, 'rgba(16, 185, 129, 0)');
+      c.fillStyle = cg1;
+      c.beginPath(); c.arc(-180, -160, 420, 0, Math.PI * 2); c.fill();
+
+      const cg2 = c.createRadialGradient(210, 190, 20, 210, 190, 360);
+      cg2.addColorStop(0, 'rgba(236, 72, 153, 0.34)');
+      cg2.addColorStop(1, 'rgba(236, 72, 153, 0)');
+      c.fillStyle = cg2;
+      c.beginPath(); c.arc(210, 190, 360, 0, Math.PI * 2); c.fill();
+      c.restore();
+    }
+  }
+
+  function drawViewfinderHUD(c, shotIdx, shot, t) {
+    const locked = t >= shot.tLock;
+    const lockP = clamp((t - shot.t0) / Math.max(0.05, shot.tLock - shot.t0), 0, 1);
+
+    c.save();
+    // Subtle rule-of-thirds optical viewfinder hairlines
+    c.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+    c.lineWidth = 1.5;
+    [W / 3, (W * 2) / 3].forEach((vx) => { c.beginPath(); c.moveTo(vx, 84); c.lineTo(vx, H - 84); c.stroke(); });
+    [H / 3, (H * 2) / 3].forEach((vy) => { c.beginPath(); c.moveTo(96, vy); c.lineTo(W - 96, vy); c.stroke(); });
+
+    // Top & bottom translucent viewfinder telemetry bars
+    c.fillStyle = 'rgba(15, 23, 42, 0.72)';
+    c.fillRect(0, 0, W, 74);
+    c.fillRect(0, H - 82, W, 82);
+
+    // Top bar: REC/RAW + Focal length + Frame Counter [01/03]
+    c.fillStyle = locked ? '#10b981' : '#f59e0b';
+    c.beginPath(); c.arc(76, 37, 9, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#ffffff';
+    c.font = `800 22px ${K.FONT_MONO}`;
+    c.textAlign = 'left';
+    c.fillText(locked ? 'AF-C ● 合焦锁定' : 'AF-C ○ 追焦中...', 98, 45);
+
+    c.fillStyle = '#fde047';
+    c.textAlign = 'center';
+    c.fillText(shot.focal, 960, 45);
+
+    c.fillStyle = '#ffffff';
+    c.textAlign = 'right';
+    c.fillText(`RAW 14-BIT  [ 0${shotIdx + 1} / 03 ]`, W - 68, 45);
+
+    // Autofocus Bracket Snapping onto Focal Subject!
+    const bw = lerp(290, 168, E.outBack(lockP, 1.8));
+    const bh = lerp(220, 168, E.outBack(lockP, 1.8));
+    const col = locked ? '#10b981' : '#fde047';
+    c.save();
+    c.translate(shot.fx, shot.fy);
+    c.strokeStyle = col;
+    c.lineWidth = 5;
+    const cl = 34;
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sy]) => {
+      c.beginPath();
+      c.moveTo(sx * bw * 0.5, sy * (bh * 0.5 - cl));
+      c.lineTo(sx * bw * 0.5, sy * bh * 0.5);
+      c.lineTo(sx * (bw * 0.5 - cl), sy * bh * 0.5);
+      c.stroke();
+    });
+    if (locked) {
+      c.fillStyle = col;
+      c.beginPath(); c.arc(0, 0, 6, 0, Math.PI * 2); c.fill();
+    }
+    c.restore();
+
+    // Shot Subject Title Pill on Viewfinder Bottom
+    c.fillStyle = '#fde047';
+    c.fill(K.roundRectPath(72, H - 64, 340, 46, 10));
+    c.fillStyle = '#0f172a';
+    c.font = `900 26px ${K.FONT_SANS}`;
+    c.textAlign = 'center';
+    c.fillText(shot.label, 242, H - 32);
+
+    c.fillStyle = 'rgba(255,255,255,0.85)';
+    c.font = `700 22px ${K.FONT_MONO}`;
+    c.textAlign = 'right';
+    c.fillText('1/1000s   ISO 100   EV +0.3   WB 5600K', W - 68, H - 33);
+
+    // Mechanical Shutter Curtain Slam + White Xenon Flash right at tSnap!
+    const ds = t - shot.tSnap;
+    if (ds >= -0.04 && ds < 0.16) {
+      if (ds < 0.04) {
+        const closeU = (ds + 0.04) / 0.08;
+        c.fillStyle = '#090a0f';
+        c.fillRect(0, 0, W, (H * 0.5) * closeU);
+        c.fillRect(0, H - (H * 0.5) * closeU, W, (H * 0.5) * closeU);
+      } else {
+        const fl = 1 - (ds - 0.04) / 0.12;
+        c.fillStyle = `rgba(255, 255, 255, ${0.85 * fl})`;
+        c.fillRect(0, 0, W, H);
+      }
+    }
+    c.restore();
+  }
+
+  function drawCoatedLensBadge(c, cx, cy, r, t) {
+    c.save();
+    c.translate(cx, cy);
+    // Silver knurled barrel ring
+    c.fillStyle = '#18181b';
+    c.beginPath(); c.arc(6, 8, r + 18, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#e4e4e7';
+    c.beginPath(); c.arc(0, 0, r + 18, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#18181b'; c.lineWidth = 4; c.stroke();
+
+    // Deep optical glass element with emerald + cyan + magenta coating reflection!
+    c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.clip();
+    c.fillStyle = '#090d16';
+    c.fillRect(-r, -r, r * 2, r * 2);
+
+    const sx = Math.sin(t * 1.8) * 14;
+    const g1 = c.createRadialGradient(-r * 0.32 + sx, -r * 0.32, 4, -r * 0.2, -r * 0.2, r * 0.95);
+    g1.addColorStop(0, 'rgba(255,255,255,0.92)');
+    g1.addColorStop(0.28, 'rgba(16, 185, 129, 0.78)');
+    g1.addColorStop(0.65, 'rgba(37, 99, 235, 0.45)');
+    g1.addColorStop(1, 'rgba(9,13,22,0)');
+    c.fillStyle = g1;
+    c.fillRect(-r, -r, r * 2, r * 2);
+
+    const g2 = c.createRadialGradient(r * 0.35, r * 0.38, 2, r * 0.35, r * 0.38, r * 0.65);
+    g2.addColorStop(0, 'rgba(244, 114, 182, 0.68)');
+    g2.addColorStop(1, 'rgba(244, 114, 182, 0)');
+    c.fillStyle = g2;
+    c.fillRect(-r, -r, r * 2, r * 2);
+    c.restore();
+  }
+
+  function renderLightboxHero(c, t) {
+    const u = E.outQuart(inv(T_LIGHTBOX, T_LIGHTBOX + 0.62, t));
+
+    // Warm Illuminated 5600K Photography Loupe Lightbox Table!
+    const bg = c.createRadialGradient(960, 540, 80, 960, 540, 1250);
+    bg.addColorStop(0, '#ffffff');
+    bg.addColorStop(0.65, '#f7f4eb');
+    bg.addColorStop(1, '#e6dfd1');
+    c.fillStyle = bg;
+    c.fillRect(0, 0, W, H);
+
+    // Millimeter ruler & 5600K lightbox bezel
+    c.strokeStyle = 'rgba(24, 24, 27, 0.12)';
+    c.lineWidth = 1.5;
+    for (let x = 40; x < W; x += 40) {
+      c.beginPath(); c.moveTo(x, 28); c.lineTo(x, x % 200 === 0 ? 52 : 40); c.stroke();
+    }
+    c.fillStyle = '#52525b';
+    c.font = `800 18px ${K.FONT_MONO}`;
+    c.textAlign = 'left';
+    c.fillText(C.lightboxTag, 56, 84);
+
+    // Diagonal 35mm Kodachrome Sprocketed Film Strip holding the 3 Vivid Captured Frames on the Left/Upper-Center!
+    c.save();
+    const stripX = lerp(960, 520, u);
+    const stripY = lerp(540, 555, u);
+    const stripScale = lerp(1.65, 0.96, u);
+    c.translate(stripX, stripY);
+    c.scale(stripScale, stripScale);
+    c.rotate(lerp(0, -0.11, u));
+
+    const fw = 420, fh = 256, gap = 26;
+    const stripW = 540;
+    const stripH = 3 * fh + 4 * gap + 40;
+
+    // Translucent dark-amber celluloid film base + hard shadow on lightbox
+    c.fillStyle = 'rgba(0,0,0,0.22)';
+    c.fill(K.roundRectPath(-stripW * 0.5 + 16, -stripH * 0.5 + 18, stripW, stripH, 14));
+    c.fillStyle = '#181617';
+    c.fill(K.roundRectPath(-stripW * 0.5, -stripH * 0.5, stripW, stripH, 14));
+
+    // White sprocket holes down both edges of the vertical 35mm film strip!
+    c.fillStyle = '#f7f4eb';
+    for (let sy = -stripH * 0.5 + 22; sy < stripH * 0.5 - 22; sy += 34) {
+      c.fill(K.roundRectPath(-stripW * 0.5 + 14, sy, 22, 16, 3));
+      c.fill(K.roundRectPath(stripW * 0.5 - 36, sy, 22, 16, 3));
+    }
+
+    // Amber Kodak-style edge numbering
+    c.save();
+    c.fillStyle = '#f59e0b';
+    c.font = `800 14px ${K.FONT_MONO}`;
+    c.rotate(-Math.PI * 0.5);
+    c.textAlign = 'center';
+    c.fillText(C.filmEdge, 0, -stripW * 0.5 + 48);
+    c.restore();
+
+    // Draw the 3 vibrant captured photography frames inside the film strip!
+    for (let i = 0; i < 3; i++) {
+      const fy = -stripH * 0.5 + 34 + i * (fh + gap);
+      c.save();
+      c.clip(K.roundRectPath(-fw * 0.5 + 6, fy, fw, fh, 6));
+      c.drawImage(PHOTO_FRAMES[i], -fw * 0.5 + 6, fy, fw, fh);
+      c.restore();
+      c.strokeStyle = 'rgba(255,255,255,0.25)';
+      c.lineWidth = 2;
+      c.strokeRect(-fw * 0.5 + 6, fy, fw, fh);
+    }
+    c.restore();
+
+    // Right-Side Precision Optical Loupe & Editorial Lockup!
+    const textIn = E.outQuart(inv(T_LIGHTBOX + 0.25, T_LIGHTBOX + 0.85, t));
+    if (textIn > 0.02) {
+      c.save();
+      c.globalAlpha = textIn;
+      const rx = 1340;
+      const dy = lerp(36, 0, textIn);
+
+      drawCoatedLensBadge(c, rx, 285 + dy, 82, t);
+
+      c.fillStyle = '#059669';
+      c.font = `900 23px ${K.FONT_MONO}`;
+      K.drawTrackingText(c, C.kicker, rx, 448 + dy, 3.8, 'center');
+
+      const titleSz = K.fitTextSize(c, C.title, 860, 136, 900, K.FONT_SANS, 64);
+      c.font = `900 ${titleSz}px ${K.FONT_SANS}`;
+      c.textAlign = 'center';
+      c.fillStyle = 'rgba(16, 185, 129, 0.18)';
+      c.fillText(C.title, rx + 8, 586 + dy);
+      c.fillStyle = '#18181b';
+      c.fillText(C.title, rx, 578 + dy);
+
+      c.font = `800 30px ${K.FONT_SANS}`;
+      const sw = Math.min(820, c.measureText(C.sub).width + 76);
+      c.fillStyle = '#18181b';
+      c.fill(K.roundRectPath(rx - sw * 0.5, 636 + dy, sw, 64, 32));
+      c.fillStyle = '#fde047';
+      c.fillText(C.sub, rx, 678 + dy);
+
+      // Exposure settings strip at bottom-right
+      c.fillStyle = '#52525b';
+      c.font = `800 20px ${K.FONT_MONO}`;
+      c.fillText('35MM  ·  50MM  ·  85MM  //  OPTICAL PRIME', rx, 766 + dy);
+      c.restore();
+    }
+  }
+
+  Cine.scene({
+    title: '04 · 光学快门定格',
+    duration: 6,
+    fps: 30,
+    fonts: [`900 136px ${K.FONT_SANS}`, `900 28px ${K.FONT_MONO}`, `800 30px ${K.FONT_SANS}`],
+    cues: [
+      { t: 0.08, sfx: 'servo_explode', gain: 0.74, pan: 0 },
+      { t: 1.06, sfx: 'af_beep', gain: 0.72, pan: -0.1 },
+      { t: 1.36, sfx: 'camera_shutter', gain: 0.92, pan: 0 },
+      { t: 1.68, sfx: 'af_beep', gain: 0.74, pan: 0.15 },
+      { t: 1.98, sfx: 'camera_shutter', gain: 0.94, pan: 0 },
+      { t: 2.30, sfx: 'af_beep', gain: 0.76, pan: -0.15 },
+      { t: 2.60, sfx: 'camera_shutter', gain: 0.96, pan: 0 },
+      { t: 2.78, sfx: 'whoosh_up', gain: 0.72, pan: 0 },
+      { t: 3.45, sfx: 'orb_land', gain: 0.84, pan: 0.25 },
+    ],
+    setup() {
+      PHOTO_FRAMES = bakePhotoScenes();
+    },
+    render(t) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      if (t >= T_LIGHTBOX) {
+        renderLightboxHero(ctx, t);
+        if (!Cine.NOLABEL && C.brand) {
+          ctx.save();
+          ctx.globalAlpha = 0.55;
+          ctx.fillStyle = '#18181b';
+          ctx.font = `700 13px ${K.FONT_MONO}`;
+          K.drawTrackingText(ctx, C.brand, W - 48, H - 36, 1.5, 'right');
+          ctx.restore();
+        }
+        return;
+      }
+
+      // Determine active viewfinder photo scene (0, 1, 2)
+      const shotIdx = t < SHOTS[1].t0 ? 0 : t < SHOTS[2].t0 ? 1 : 2;
+      const shot = SHOTS[shotIdx];
+
+      // Subtle optical focus breathing zoom inside viewfinder
+      const shotAge = Math.max(0, t - shot.t0);
+      const zBreath = lerp(1.08, 1.0, E.outCubic(clamp(shotAge / 0.35, 0, 1)));
+      ctx.save();
+      ctx.translate(W * 0.5, H * 0.5);
+      ctx.scale(zBreath, zBreath);
+      ctx.translate(-W * 0.5, -H * 0.5);
+      ctx.drawImage(PHOTO_FRAMES[shotIdx], 0, 0);
+      ctx.restore();
+
+      if (t >= 0.76) {
+        drawViewfinderHUD(ctx, shotIdx, shot, t);
+      }
+
+      // Act 1: 8-Blade Mechanical Iris Twisting Open (0 -> 0.82s)
+      if (t < T_IRIS_OPEN) {
+        const openU = clamp(t / T_IRIS_OPEN, 0, 1);
+        drawMechanicalIrisAndBarrel(ctx, openU, t);
+      }
+    },
+  });
+})();
+</script>
+</body>
+</html>

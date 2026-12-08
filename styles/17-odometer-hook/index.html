@@ -1,0 +1,642 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>17 · 极速滚轮悬念 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, inv, win, E, spring } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    pillTop: '深度实证档案 · 样本计数器',
+    leadText: '连续打磨 · 累计实测迭代',
+    targetNum: '9840',
+    stampText: '样本锁定 · 9,840 次！',
+    noteText: 'PRECISION CHRONOMETER // ARCHIVE NO.17',
+    qTag: 'KEY QUESTION · 关键追问',
+    question: '背后藏着哪条规律？',
+    kicker: 'DATA ARCHIVE · 实证拆解',
+    title: '认知显微镜',
+    sub: '用真实样本 · 拆解底层逻辑',
+    brand: '',
+  });
+
+  const stage = Cine.makeStage('#f5f0e4');
+  const { ctx } = Cine.canvas2d(stage, 1);
+
+  const DIGITS = Array.from(String(C.targetNum).replace(/\D/g, '').padStart(4, '0').slice(0, 4)).map(Number);
+  const REVS = [2, 5, 9, 13];
+  const T_SETTLE = [1.04, 1.40, 1.72, 2.04];
+  const T_LOCK = 2.04;
+  const T_ZOOM0 = 2.32;
+  const T_CUT = 2.56;
+  const T_HERO = 3.68;
+  const T_LAND = 4.02;
+
+  const SLOT_W = 216;
+  const SLOT_H = 308;
+  const CELL_H = 236;
+
+  let BURST_STARS = [];
+  let Q_PREFIX_W = 0;
+  let Q_TOTAL_W = 0;
+  let Q_STEM_CANVAS = null;
+  let Q_MARK_W = 0;
+  let Q_DOT_OFFSET_X = 0;
+  let Q_DOT_OFFSET_Y = 0;
+
+  function digitValue(idx, t) {
+    const tgt = DIGITS[idx];
+    const total = REVS[idx] * 10 + tgt;
+    const tEnd = T_SETTLE[idx];
+    if (t >= tEnd) {
+      const tau = t - tEnd;
+      const over = tau < 0.24 ? Math.sin((tau / 0.24) * Math.PI * 1.4) * Math.exp(-tau * 11) * 0.30 : 0;
+      return total + over;
+    }
+    const u = clamp(t / tEnd, 0, 1);
+    const k = 1 - Math.pow(1 - u, 3.2);
+    return lerp(0.8, total, k);
+  }
+
+  function drawStar(c, cx, cy, r, col, rot = 0) {
+    c.save();
+    c.translate(cx, cy);
+    c.rotate(rot);
+    c.fillStyle = col;
+    c.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = (i * Math.PI) / 5 - Math.PI / 2;
+      const rad = i % 2 === 0 ? r : r * 0.44;
+      if (i === 0) c.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+      else c.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+    }
+    c.closePath();
+    c.fill();
+    c.strokeStyle = '#14151a';
+    c.lineWidth = 2.5;
+    c.stroke();
+    c.restore();
+  }
+
+  function drawGoldOrb(c, cx, cy, r, glow = 0.72, sx = 1, sy = 1) {
+    c.save();
+    const g = c.createRadialGradient(cx, cy, r * 0.2, cx, cy, r * 2.4);
+    g.addColorStop(0, `rgba(251, 191, 36, ${0.46 * glow})`);
+    g.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    c.fillStyle = g;
+    c.beginPath();
+    c.arc(cx, cy, r * 2.4, 0, Math.PI * 2);
+    c.fill();
+
+    c.translate(cx, cy);
+    c.scale(sx, sy);
+    c.beginPath();
+    c.arc(0, 0, r, 0, Math.PI * 2);
+    c.clip();
+
+    const env = c.createLinearGradient(-r * 0.25, -r, r * 0.25, r);
+    env.addColorStop(0, '#ffffff');
+    env.addColorStop(0.24, '#fde047');
+    env.addColorStop(0.48, '#b45309');
+    env.addColorStop(0.55, '#1a1004');
+    env.addColorStop(0.84, '#fbbf24');
+    env.addColorStop(1, '#fef9c3');
+    c.fillStyle = env;
+    c.fillRect(-r - 2, -r - 2, (r + 2) * 2, (r + 2) * 2);
+
+    const sp = c.createRadialGradient(-r * 0.34, -r * 0.36, 0, -r * 0.34, -r * 0.36, r * 0.65);
+    sp.addColorStop(0, 'rgba(255,255,255,0.96)');
+    sp.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = sp;
+    c.fillRect(-r, -r, r * 2, r * 2);
+    c.restore();
+
+    c.save();
+    c.translate(cx, cy);
+    c.scale(sx, sy);
+    c.strokeStyle = '#14151a';
+    c.lineWidth = Math.max(2.5, r * 0.08);
+    c.beginPath();
+    c.arc(0, 0, r, 0, Math.PI * 2);
+    c.stroke();
+    c.restore();
+  }
+
+  function drawDigitDrum(c, cx, cy, val, vel, isLocked, idx) {
+    const x = cx - SLOT_W / 2;
+    const y = cy - SLOT_H / 2;
+
+    c.save();
+    // Hard recessed shadow + brushed brass bezel
+    c.fillStyle = '#090a0f';
+    c.fill(K.roundRectPath(x + 6, y + 6, SLOT_W, SLOT_H, 20));
+
+    const bg = c.createLinearGradient(x, y, x, y + SLOT_H);
+    bg.addColorStop(0, '#0d0f17');
+    bg.addColorStop(0.22, isLocked ? '#271907' : '#1b2030');
+    bg.addColorStop(0.5, isLocked ? '#3b2508' : '#23293d');
+    bg.addColorStop(0.78, isLocked ? '#271907' : '#1b2030');
+    bg.addColorStop(1, '#0d0f17');
+    c.fillStyle = bg;
+    c.fill(K.roundRectPath(x, y, SLOT_W, SLOT_H, 20));
+
+    c.clip(K.roundRectPath(x + 4, y + 4, SLOT_W - 8, SLOT_H - 8, 16));
+
+    const blurSpan = clamp(Math.abs(vel) * 4.8, 0, 86);
+    const taps = blurSpan > 4 ? 9 : 1;
+    const alphaPerTap = blurSpan > 4 ? 1.6 / taps : 1;
+
+    c.font = `900 184px ${K.FONT_DISPLAY}`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+
+    for (let ti = 0; ti < taps; ti++) {
+      const offPx = taps === 1 ? 0 : ((ti / (taps - 1)) - 0.5) * blurSpan;
+      const vSub = val + offPx / CELL_H;
+      const baseInt = Math.floor(vSub);
+      const frac = vSub - baseInt;
+
+      for (let d = -1; d <= 1; d++) {
+        const glyph = ((baseInt + d) % 10 + 10) % 10;
+        const dy = (d - frac) * CELL_H;
+        const distNorm = Math.abs(dy) / (SLOT_H * 0.55);
+        if (distNorm > 1.15) continue;
+        const cylShade = Math.max(0.12, 1 - Math.pow(clamp(distNorm, 0, 1), 1.65));
+        c.save();
+        c.globalAlpha = alphaPerTap * cylShade;
+        c.fillStyle = isLocked && d === 0 ? '#fde047' : '#ffffff';
+        c.fillText(String(glyph), cx, cy + dy + 8);
+        c.restore();
+      }
+    }
+
+    // Cylindrical top/bottom curvature shading
+    const cyl = c.createLinearGradient(0, y, 0, y + SLOT_H);
+    cyl.addColorStop(0, 'rgba(6,8,14,0.86)');
+    cyl.addColorStop(0.24, 'rgba(6,8,14,0.14)');
+    cyl.addColorStop(0.5, 'rgba(255,255,255,0.06)');
+    cyl.addColorStop(0.76, 'rgba(6,8,14,0.14)');
+    cyl.addColorStop(1, 'rgba(6,8,14,0.88)');
+    c.fillStyle = cyl;
+    c.fillRect(x, y, SLOT_W, SLOT_H);
+
+    // Split mechanical hairline across center
+    c.fillStyle = 'rgba(0,0,0,0.45)';
+    c.fillRect(x, cy - 2, SLOT_W, 4);
+    c.restore();
+
+    // Outer metallic bezel + status LED lamp above each drum
+    c.strokeStyle = isLocked ? '#fbbf24' : '#14151a';
+    c.lineWidth = isLocked ? 5 : 4;
+    c.stroke(K.roundRectPath(x, y, SLOT_W, SLOT_H, 20));
+
+    const ledY = y - 28;
+    c.fillStyle = isLocked ? '#22c55e' : '#dc2626';
+    c.beginPath();
+    c.arc(cx - 42, ledY, 8, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = '#14151a';
+    c.lineWidth = 2;
+    c.stroke();
+    c.fillStyle = '#14151a';
+    c.font = `800 16px ${K.FONT_MONO}`;
+    c.textAlign = 'left';
+    c.fillText(isLocked ? `LOCK 0${idx + 1}` : `SPIN 0${idx + 1}`, cx - 26, ledY + 6);
+  }
+
+  function renderOdometerPhase(c, t, chromaX = 0) {
+    const cx = 960 + chromaX;
+    const lockFlash = t >= T_LOCK ? Math.exp(-(t - T_LOCK) * 4.5) : 0;
+
+    // Warm Ivory Chronometer Dial Faceplate (Zero black void!)
+    if (chromaX === 0) {
+      c.fillStyle = '#f5f0e4';
+      c.fillRect(0, 0, W, H);
+
+      // Subtle precision millimeter grid
+      c.strokeStyle = 'rgba(20, 21, 26, 0.07)';
+      c.lineWidth = 1.2;
+      for (let x = 60; x < W; x += 60) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H); c.stroke(); }
+      for (let y = 60; y < H; y += 60) { c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); }
+
+      // Bold Signal Crimson top header band
+      c.fillStyle = '#dc2626';
+      c.fillRect(0, 0, W, 94);
+      c.fillStyle = '#14151a';
+      c.fillRect(0, 92, W, 6);
+
+      c.fillStyle = '#ffffff';
+      c.font = `900 30px ${K.FONT_SANS}`;
+      c.textAlign = 'center';
+      c.fillText(C.pillTop, 960, 58);
+
+      // Precision tachometer ruler ticks top & bottom
+      for (let i = 0; i <= 48; i++) {
+        const tx = 80 + (i / 48) * (W - 160);
+        const tall = i % 4 === 0;
+        c.fillStyle = tall ? '#dc2626' : 'rgba(20,21,26,0.35)';
+        c.fillRect(tx - 1.5, H - (tall ? 52 : 34), 3, tall ? 26 : 14);
+      }
+    }
+
+    // Lead headline above counter
+    c.save();
+    c.fillStyle = '#14151a';
+    c.font = `900 62px ${K.FONT_SANS}`;
+    c.textAlign = 'center';
+    c.fillText(C.leadText, cx, 206);
+    c.restore();
+
+    // Heavy Brushed-Brass & Obsidian Outer Counter Housing (1580 x 430)
+    const hx = cx - 790;
+    const hy = 285;
+    c.fillStyle = '#14151a';
+    c.fill(K.roundRectPath(hx + 14, hy + 14, 1580, 444, 34));
+    const houseG = c.createLinearGradient(hx, hy, hx, hy + 444);
+    houseG.addColorStop(0, '#e7dcc6');
+    houseG.addColorStop(0.5, '#d6c5a3');
+    houseG.addColorStop(1, '#bfa980');
+    c.fillStyle = houseG;
+    c.fill(K.roundRectPath(hx, hy, 1580, 444, 34));
+    c.strokeStyle = '#14151a';
+    c.lineWidth = 6;
+    c.stroke(K.roundRectPath(hx, hy, 1580, 444, 34));
+
+    // Corner industrial screws
+    [[hx + 34, hy + 34], [hx + 1546, hy + 34], [hx + 34, hy + 410], [hx + 1546, hy + 410]].forEach(([sx, sy]) => {
+      c.fillStyle = '#52525b';
+      c.beginPath(); c.arc(sx, sy, 11, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = '#14151a'; c.lineWidth = 2.5; c.stroke();
+    });
+
+    // Lock-in starburst + shockwave
+    if (t >= T_LOCK && t < T_LOCK + 0.72) {
+      const rk = inv(T_LOCK, T_LOCK + 0.72, t);
+      c.save();
+      c.strokeStyle = `rgba(220, 38, 38, ${0.88 * (1 - rk)})`;
+      c.lineWidth = 6 * (1 - rk) + 1;
+      c.beginPath();
+      c.arc(cx, 520, 120 + E.outCubic(rk) * 560, 0, Math.PI * 2);
+      c.stroke();
+
+      for (const st of BURST_STARS) {
+        const d = 80 + E.outCubic(rk) * st.dist;
+        drawStar(c, cx + Math.cos(st.ang) * d, 520 + Math.sin(st.ang) * d, st.r * (1 - rk * 0.35), '#fde047', st.ang + rk * 2);
+      }
+      c.restore();
+    }
+
+    //Giant drums (+ 9 , 8 4 0)
+    const plusX = cx - 640;
+    const slotXs = [cx - 436, cx - 122, cx + 148, cx + 418];
+    const commaX = cx - 279;
+
+    c.fillStyle = '#dc2626';
+    c.font = `900 156px ${K.FONT_DISPLAY}`;
+    c.textAlign = 'center';
+    c.fillText('+', plusX, 574);
+
+    c.fillStyle = '#14151a';
+    c.font = `900 164px ${K.FONT_DISPLAY}`;
+    c.fillText(',', commaX, 608);
+
+    for (let i = 0; i < 4; i++) {
+      const vNow = digitValue(i, t);
+      const vPrev = digitValue(i, Math.max(0, t - 0.012));
+      const vel = (vNow - vPrev) / 0.012;
+      drawDigitDrum(c, slotXs[i], 526, vNow, vel, t >= T_SETTLE[i], i);
+    }
+
+    drawStar(c, cx + 635, 526, 48 * (1 + 0.2 * lockFlash), '#fbbf24', t * 0.8);
+
+    // Bold Crimson Stamp slamming onto bottom-right of dial on lock!
+    if (t >= T_LOCK) {
+      const sp = spring(t - T_LOCK, { k: 340, c: 15 });
+      c.save();
+      c.translate(cx, 836);
+      c.scale(clamp(sp, 0.05, 1.2), clamp(sp, 0.05, 1.2));
+      c.rotate(-0.025);
+      c.font = `900 44px ${K.FONT_SANS}`;
+      const sw = c.measureText(C.stampText).width + 88;
+      c.fillStyle = '#14151a';
+      c.fill(K.roundRectPath(-sw / 2 + 8, -38 + 8, sw, 76, 14));
+      c.fillStyle = '#dc2626';
+      c.fill(K.roundRectPath(-sw / 2, -38, sw, 76, 14));
+      c.strokeStyle = '#14151a';
+      c.lineWidth = 4;
+      c.stroke(K.roundRectPath(-sw / 2, -38, sw, 76, 14));
+      c.fillStyle = '#fde047';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(C.stampText, 0, 3);
+      c.restore();
+    }
+
+    c.fillStyle = 'rgba(20, 21, 26, 0.58)';
+    c.font = `700 20px ${K.FONT_MONO}`;
+    c.textAlign = 'center';
+    c.fillText(C.noteText, cx, 984);
+  }
+
+  function renderHeroBroadsheet(c, t) {
+    // High-contrast Swiss Ivory, Signal Crimson & Gold Research Poster
+    c.fillStyle = '#f7f3e8';
+    c.fillRect(0, 0, W, H);
+
+    // Constructivist primary blocks
+    c.fillStyle = '#dc2626';
+    c.fillRect(0, 0, W, 82);
+    c.fillStyle = '#fbbf24';
+    c.fillRect(0, H - 72, W, 72);
+    c.fillStyle = '#14151a';
+    c.fillRect(0, 80, W, 5);
+    c.fillRect(0, H - 74, W, 5);
+
+    // Precision editorial grid lines
+    c.strokeStyle = 'rgba(20, 21, 26, 0.10)';
+    c.lineWidth = 1.5;
+    for (let x = 120; x < W; x += 120) { c.beginPath(); c.moveTo(x, 84); c.lineTo(x, H - 74); c.stroke(); }
+
+    // Crimson target disc behind floating Gold Orb at (960, 298)
+    c.fillStyle = '#dc2626';
+    c.beginPath(); c.arc(960, 298, 108, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#14151a'; c.lineWidth = 5; c.stroke();
+
+    const hIn = spring(t - 3.72, { k: 230, c: 17 });
+    const subIn = win(t, 3.88, 0.40, E.outCubic);
+    if (hIn > 0.01) {
+      c.save();
+      c.fillStyle = '#dc2626';
+      c.font = `800 24px ${K.FONT_MONO}`;
+      K.drawTrackingText(c, C.kicker, 960, 466, 4.5, 'center');
+
+      c.translate(960, 588);
+      const hsc = lerp(0.84, 1.0, clamp(hIn, 0, 1.15));
+      c.scale(hsc, hsc);
+      const titleSz = K.fitTextSize(c, C.title, 1500, 146, 900, K.FONT_SANS, 64);
+      c.font = `900 ${titleSz}px ${K.FONT_SANS}`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillStyle = '#fbbf24';
+      c.fillText(C.title, 10, 10);
+      c.lineWidth = 10;
+      c.strokeStyle = '#14151a';
+      c.strokeText(C.title, 0, 0);
+      c.fillStyle = '#14151a';
+      c.fillText(C.title, 0, 0);
+      c.restore();
+    }
+
+    if (subIn > 0.01) {
+      c.save();
+      c.globalAlpha = subIn;
+      const sy = lerp(742, 720, subIn);
+      c.font = `800 34px ${K.FONT_SANS}`;
+      const sw = c.measureText(C.sub).width + 92;
+      c.fillStyle = '#14151a';
+      c.fill(K.roundRectPath(960 - sw / 2 + 7, sy - 34 + 7, sw, 66, 14));
+      c.fillStyle = '#ffffff';
+      c.fill(K.roundRectPath(960 - sw / 2, sy - 34, sw, 66, 14));
+      c.strokeStyle = '#14151a';
+      c.lineWidth = 4;
+      c.stroke(K.roundRectPath(960 - sw / 2, sy - 34, sw, 66, 14));
+      c.fillStyle = '#14151a';
+      K.drawTrackingText(c, C.sub, 960, sy + 9, 2.0, 'center');
+      c.restore();
+    }
+  }
+
+  Cine.scene({
+    title: '17 · 极速滚轮悬念',
+    duration: 6,
+    fps: 30,
+    fonts: [`900 184px ${K.FONT_DISPLAY}`, `900 104px ${K.FONT_SANS}`, `900 44px ${K.FONT_SANS}`],
+    cues: [
+      { t: 0.06, sfx: 'drum_whir', gain: 0.66, pan: 0 },
+      { t: 1.04, sfx: 'drum_clack', gain: 0.74, pan: -0.35 },
+      { t: 1.40, sfx: 'drum_clack', gain: 0.78, pan: -0.12 },
+      { t: 1.72, sfx: 'drum_clack', gain: 0.82, pan: 0.12 },
+      { t: 2.04, sfx: 'lock_chime', gain: 0.94, pan: 0.25 },
+      { t: 2.32, sfx: 'whoosh_smash', gain: 0.92, pan: 0 },
+      { t: 2.66, sfx: 'comic_pow', gain: 0.78, pan: 0 },
+      { t: 3.68, sfx: 'whoosh_up', gain: 0.74, pan: 0 },
+      { t: 4.02, sfx: 'orb_land', gain: 0.90, pan: 0 },
+    ],
+    setup() {
+      const rng = Cine.rng(1703);
+      BURST_STARS = Array.from({ length: 30 }, () => ({
+        ang: rng() * Math.PI * 2,
+        dist: 260 + rng() * 380,
+        r: 9 + rng() * 13,
+      }));
+
+      const c = document.createElement('canvas');
+      c.width = 260;
+      c.height = 260;
+      const g = c.getContext('2d');
+      g.font = `900 104px ${K.FONT_SANS}`;
+      const cleanPrefix = C.question.replace(/[？?]$/, '');
+      Q_PREFIX_W = g.measureText(cleanPrefix).width + 8;
+      const qChar = '?';
+      Q_MARK_W = g.measureText(qChar).width;
+      Q_TOTAL_W = Q_PREFIX_W + Q_MARK_W;
+
+      g.fillStyle = '#14151a';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(qChar, 130, 120);
+
+      // Measure exact pixel centroid of the '?' bottom dot before erasing it!
+      const img = g.getImageData(0, 144, 260, 100);
+      let sx = 0, sy = 0, cnt = 0;
+      for (let py = 0; py < 100; py++) {
+        for (let px = 0; px < 260; px++) {
+          const a = img.data[(py * 260 + px) * 4 + 3];
+          if (a > 128) { sx += px; sy += (144 + py); cnt++; }
+        }
+      }
+      const dotCx = cnt > 0 ? sx / cnt : 130;
+      const dotCy = cnt > 0 ? sy / cnt : 158;
+
+      g.clearRect(0, 142, 260, 118);
+      Q_STEM_CANVAS = c;
+      Q_DOT_OFFSET_X = Q_MARK_W * 0.5 + (dotCx - 130);
+      Q_DOT_OFFSET_Y = dotCy - 120;
+    },
+    render(t) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      if (t < T_CUT) {
+        const zu = t >= T_ZOOM0 ? E.inQuart(inv(T_ZOOM0, T_CUT, t)) : 0;
+        const zoom = Math.exp(zu * Math.log(9.5));
+        const shift = zu * 24;
+
+        ctx.save();
+        if (zu > 0.001) {
+          ctx.translate(W / 2, H / 2);
+          ctx.scale(zoom, zoom);
+          ctx.translate(-(960 + 12), -526);
+        }
+        renderOdometerPhase(ctx, t, 0);
+        if (zu > 0.05) {
+          ctx.globalAlpha = clamp(zu * 0.55, 0, 0.45);
+          renderOdometerPhase(ctx, t, -shift);
+          renderOdometerPhase(ctx, t, shift);
+        }
+        ctx.restore();
+
+        const flash = t >= T_CUT - 0.10 ? inv(T_CUT - 0.10, T_CUT, t) * 0.65 : 0;
+        if (flash > 0.01) {
+          ctx.fillStyle = `rgba(220, 38, 38, ${flash})`;
+          ctx.fillRect(0, 0, W, H);
+        }
+        return;
+      }
+
+      // Act 3: Full-Bleed Signal Crimson Editorial Suspense Stage (2.56 -> 3.68s)
+      const wipeHero = E.inOutCubic(inv(T_HERO - 0.08, T_HERO + 0.34, t));
+
+      if (wipeHero < 0.999) {
+        // Bold Signal Red backdrop + diagonal print stripes (NO dim dark box!)
+        ctx.fillStyle = '#dc2626';
+        ctx.fillRect(0, 0, W, H);
+
+        ctx.fillStyle = 'rgba(127, 29, 29, 0.38)';
+        for (let x = -H; x < W + H; x += 64) {
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x + 28, 0);
+          ctx.lineTo(x - H * 0.55 + 28, H);
+          ctx.lineTo(x - H * 0.55, H);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // Giant Warm Cream Editorial Question Card with thick black ink border & hard shadow
+        const cardIn = spring(t - T_CUT, { k: 300, c: 16 });
+        const prefixStr = C.question.replace(/[？?]$/, '');
+        const prefixChars = Array.from(prefixStr);
+        const textX0 = 960 - Q_TOTAL_W * 0.5;
+        const textY = 556;
+
+        ctx.save();
+        ctx.translate(960, 540);
+        const sc = clamp(cardIn, 0.1, 1.15);
+        ctx.scale(sc, sc);
+        ctx.rotate(-0.02);
+        ctx.translate(-960, -540);
+
+        ctx.fillStyle = '#14151a';
+        ctx.fill(K.roundRectPath(260 + 16, 360 + 16, 1400, 356, 28));
+        ctx.fillStyle = '#fbf8f0';
+        ctx.fill(K.roundRectPath(260, 360, 1400, 356, 28));
+        ctx.strokeStyle = '#14151a';
+        ctx.lineWidth = 7;
+        ctx.stroke(K.roundRectPath(260, 360, 1400, 356, 28));
+
+        // Top yellow tag ribbon on card
+        ctx.fillStyle = '#fde047';
+        ctx.fill(K.roundRectPath(710, 330, 500, 58, 14));
+        ctx.strokeStyle = '#14151a';
+        ctx.lineWidth = 4;
+        ctx.stroke(K.roundRectPath(710, 330, 500, 58, 14));
+        ctx.fillStyle = '#14151a';
+        ctx.font = `900 24px ${K.FONT_SANS}`;
+        ctx.textAlign = 'center';
+        ctx.fillText(C.qTag, 960, 368);
+
+        // Chisel yellow highlighter bar sweeping behind question
+        const hiW = E.outCubic(inv(2.62, 3.22, t)) * (Q_TOTAL_W + 40);
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(textX0 - 20, textY + 12, hiW, 38);
+
+        const nVis = Math.floor(inv(2.58, 3.16, t) * (prefixChars.length + 1));
+        const shownPrefix = prefixChars.slice(0, Math.min(prefixChars.length, nVis)).join('');
+        ctx.fillStyle = '#14151a';
+        ctx.font = `900 104px ${K.FONT_SANS}`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(shownPrefix, textX0, textY);
+
+        if (nVis >= prefixChars.length + 1 && Q_STEM_CANVAS) {
+          ctx.drawImage(Q_STEM_CANVAS, textX0 + Q_PREFIX_W + Q_MARK_W * 0.5 - 130, textY - 120);
+        }
+        ctx.restore();
+      }
+
+      // Diagonal geometric shutter reveal into Swiss Ivory Hero Broadsheet
+      if (wipeHero > 0.001) {
+        ctx.save();
+        if (wipeHero < 0.999) {
+          const sx = lerp(-600, W + 600, wipeHero);
+          ctx.beginPath();
+          ctx.moveTo(-600, 0);
+          ctx.lineTo(sx, 0);
+          ctx.lineTo(sx - 420, H);
+          ctx.lineTo(-600, H);
+          ctx.closePath();
+          ctx.clip();
+        }
+        renderHeroBroadsheet(ctx, t);
+        ctx.restore();
+      }
+
+      // Live 3D Gold Ball: acts as '?' dot (3.12..3.68s) -> arcs upward to (960, 298) at 4.02s!
+      const prefixStr = C.question.replace(/[？?]$/, '');
+      const textX0 = 960 - Q_TOTAL_W * 0.5;
+      const rawDotX = textX0 + Q_PREFIX_W + Q_DOT_OFFSET_X;
+      const rawDotY = 556 + Q_DOT_OFFSET_Y;
+      const ca = Math.cos(-0.02), sa = Math.sin(-0.02);
+      const dotHomeX = 960 + (rawDotX - 960) * ca - (rawDotY - 540) * sa;
+      const dotHomeY = 540 + (rawDotX - 960) * sa + (rawDotY - 540) * ca;
+
+      const qShow = win(t, 3.10, 0.18, E.outBack);
+      if (qShow > 0.01) {
+        let bx = dotHomeX;
+        let by = dotHomeY;
+        let br = 16 * qShow;
+        let bsx = 1;
+        let bsy = 1;
+        if (t >= T_HERO && t < T_LAND) {
+          const u = inv(T_HERO, T_LAND, t);
+          bx = lerp(dotHomeX, 960, E.inOutCubic(u));
+          by = lerp(dotHomeY, 298, u) - 4 * 250 * u * (1 - u);
+          br = lerp(18, 62, E.outCubic(u));
+          bsy = 1 + 0.18 * Math.sin(u * Math.PI);
+          bsx = 1 - 0.12 * Math.sin(u * Math.PI);
+        } else if (t >= T_LAND) {
+          const tau = t - T_LAND;
+          const bnc = tau < 0.48 ? Math.abs(Math.sin(tau * 13)) * Math.exp(-tau * 8) * 28 : 0;
+          bx = 960;
+          by = 298 - bnc;
+          br = 62;
+          const sq = tau < 0.14 ? Math.sin((tau / 0.14) * Math.PI) * 0.22 : 0;
+          bsx = 1 + sq;
+          bsy = 1 - sq * 0.85;
+        }
+        drawGoldOrb(ctx, bx, by, br, 0.82, bsx, bsy);
+      }
+
+      if (!Cine.NOLABEL && C.brand) {
+        ctx.save();
+        ctx.globalAlpha = 0.55;
+        ctx.fillStyle = t >= T_HERO ? '#14151a' : '#ffffff';
+        ctx.font = `700 13px ${K.FONT_MONO}`;
+        K.drawTrackingText(ctx, C.brand, W - 44, H - 28, 1.5, 'right');
+        ctx.restore();
+      }
+    },
+  });
+})();
+</script>
+</body>
+</html>

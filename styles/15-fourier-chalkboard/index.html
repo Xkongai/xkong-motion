@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>15 · 渐进傅里叶谐波黑板 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, smoothstep, win, E, rng } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    kicker: '15 · FOURIER EPICYCLES',
+    title: '把复杂原理讲透彻',
+    sub: '渐进式傅里叶本轮叠加 · 从圆环合成精密几何与分频波形',
+    brand: '',
+  });
+
+  const stage = Cine.makeStage('#0a1917');
+  const { ctx } = Cine.canvas2d(stage, 1);
+
+  const rand = rng(1515);
+  const motes = Array.from({ length: 75 }, () => ({
+    x: rand() * W,
+    y: rand() * H,
+    r: 1 + rand() * 2.1,
+    s: 0.4 + rand() * 0.8,
+    a: 0.10 + rand() * 0.24,
+  }));
+
+  // Symmetric 15-term 5-fold geometric Fourier series: steps cleanly N = 1 -> 3 -> 7 -> 15!
+  const TERMS = [
+    { freq: 1, rad: 152, phase: 0.0, col: '#38bdf8', label: 'H1 · 基波 (+1ω)' },
+    { freq: -4, rad: 62, phase: 0.4, col: '#fde047', label: 'H2 · 四倍频 (-4ω)' },
+    { freq: 6, rad: 42, phase: 1.0, col: '#f472b6', label: 'H3 · 六倍频 (+6ω)' },
+    { freq: -9, rad: 27, phase: 0.2, col: '#34d399', label: 'H4 · 九倍频 (-9ω)' },
+    { freq: 11, rad: 20, phase: 1.6, col: '#38bdf8' },
+    { freq: -14, rad: 15, phase: 0.7, col: '#fde047' },
+    { freq: 16, rad: 11, phase: 2.1, col: '#fb923c' },
+    { freq: -19, rad: 8.5, phase: 0.4, col: '#f472b6' },
+    { freq: 21, rad: 6.5, phase: 1.4, col: '#34d399' },
+    { freq: -24, rad: 5.0, phase: 0.9, col: '#e2e8f0' },
+    { freq: 26, rad: 4.0, phase: 2.3, col: '#38bdf8' },
+    { freq: -29, rad: 3.2, phase: 0.1, col: '#fde047' },
+    { freq: 31, rad: 2.6, phase: 1.8, col: '#f472b6' },
+    { freq: -34, rad: 2.1, phase: 0.5, col: '#34d399' },
+    { freq: 36, rad: 1.7, phase: 1.2, col: '#e2e8f0' },
+  ];
+
+  // Smooth progressive harmonic activation count across time: 1 -> 3 -> 7 -> 15
+  function getTermWeight(i, t) {
+    if (i === 0) return win(t, 0.12, 0.45, E.outCubic);
+    if (i < 3) return win(t, 1.55 + (i - 1) * 0.08, 0.40, E.outCubic);
+    if (i < 7) return win(t, 2.85 + (i - 3) * 0.06, 0.38, E.outCubic);
+    return win(t, 4.15 + (i - 7) * 0.04, 0.36, E.outCubic);
+  }
+
+  function currentStageN(t) {
+    if (t >= 4.15) return 15;
+    if (t >= 2.85) return 7;
+    if (t >= 1.55) return 3;
+    return 1;
+  }
+
+  function evalEpicycles(theta, cx, cy, tNow) {
+    let x = cx, y = cy;
+    const rings = [];
+    for (let i = 0; i < TERMS.length; i++) {
+      const m = TERMS[i];
+      const w = getTermWeight(i, tNow);
+      if (w <= 0.005) continue;
+      const r = m.rad * 0.78 * w;
+      const ang = m.freq * theta + m.phase;
+      const nx = x + Math.cos(ang) * r;
+      const ny = y + Math.sin(ang) * r;
+      rings.push({ cx: x, cy: y, r, nx, ny, col: m.col, w, idx: i });
+      x = nx;
+      y = ny;
+    }
+    return { x, y, rings };
+  }
+
+  function drawArrowVector(x0, y0, x1, y1, col, lw = 2.2) {
+    const dx = x1 - x0, dy = y1 - y0;
+    const len = Math.hypot(dx, dy);
+    if (len < 2) return;
+    const ux = dx / len, uy = dy / len;
+    const hl = Math.min(8, len * 0.32);
+    ctx.strokeStyle = col;
+    ctx.lineWidth = lw;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1 - ux * hl * 0.5, y1 - uy * hl * 0.5); ctx.stroke();
+
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x1 - ux * hl + uy * hl * 0.48, y1 - uy * hl - ux * hl * 0.48);
+    ctx.lineTo(x1 - ux * hl - uy * hl * 0.48, y1 - uy * hl + ux * hl * 0.48);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  Cine.scene({
+    title: '15 · 渐进傅里叶谐波黑板',
+    duration: 10,
+    fps: 30,
+    fonts: [`900 68px ${K.FONT_SANS}`, `700 16px ${K.FONT_MONO}`],
+    cues: [
+      { t: 0.25, sfx: 'chalk_draw', gain: 0.68, pan: -0.25 },
+      { t: 1.55, sfx: 'harmonic_lock', gain: 0.78, pan: 0 },
+      { t: 2.85, sfx: 'harmonic_lock', gain: 0.80, pan: 0.1 },
+      { t: 4.15, sfx: 'harmonic_lock', gain: 0.85, pan: -0.1 },
+      { t: 6.50, sfx: 'sparkle_hi', gain: 0.62, pan: 0 },
+    ],
+    render(t) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      const bg = ctx.createRadialGradient(W * 0.5, H * 0.52, 60, W * 0.5, H * 0.52, 1180);
+      bg.addColorStop(0, '#122f2a');
+      bg.addColorStop(0.65, '#0a1917');
+      bg.addColorStop(1, '#040c0b');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      const ECX = 480;
+      const ECY = 498;
+      const waveX0 = 960;
+      const waveW = 830;
+
+      // Chalkboard Coordinate Grid & Axes centered on exact 1:1 horizontal projection ECY = 498
+      ctx.save();
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.055)';
+      ctx.lineWidth = 1;
+      for (let x = 60; x < W; x += 60) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+      for (let y = 60; y < H; y += 60) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.16)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(118, ECY); ctx.lineTo(1790, ECY); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(ECX, 268); ctx.lineTo(ECX, 742); ctx.stroke();
+      ctx.restore();
+
+      const thetaNow = t * 0.92;
+      const tracePts = 320;
+      const traceSpan = Math.min(thetaNow, Math.PI * 2.05);
+
+      ctx.save();
+      // 1. Left Progressive Geometric Synthesis Curve + Soft Gold Glow
+      if (traceSpan > 0.02) {
+        ctx.beginPath();
+        for (let i = 0; i <= tracePts; i++) {
+          const th = thetaNow - (i / tracePts) * traceSpan;
+          const pt = evalEpicycles(th, ECX, ECY, t);
+          if (i === 0) ctx.moveTo(pt.x, pt.y); else ctx.lineTo(pt.x, pt.y);
+        }
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.24)';
+        ctx.lineWidth = 8.0;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 3.0;
+        ctx.stroke();
+
+        // 2. Upper-Right Master Synthesized Waveform in exact 1:1 horizontal y-projection!
+        ctx.beginPath();
+        for (let i = 0; i <= tracePts; i++) {
+          const u = i / tracePts;
+          const th = thetaNow - u * 4.8;
+          const pt = evalEpicycles(th, ECX, ECY, t);
+          const wx = waveX0 + u * waveW;
+          const wy = pt.y;
+          if (i === 0) ctx.moveTo(wx, wy); else ctx.lineTo(wx, wy);
+        }
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.9)';
+        const wg = ctx.createLinearGradient(waveX0, 0, waveX0 + waveW, 0);
+        wg.addColorStop(0, '#38bdf8');
+        wg.addColorStop(0.5, '#f472b6');
+        wg.addColorStop(1, 'rgba(244, 114, 182, 0.14)');
+        ctx.strokeStyle = wg;
+        ctx.lineWidth = 3.4;
+        ctx.stroke();
+
+        // Subtle fill to center line
+        ctx.lineTo(waveX0 + waveW, ECY);
+        ctx.lineTo(waveX0, ECY);
+        ctx.closePath();
+        const af = ctx.createLinearGradient(0, ECY - 140, 0, ECY + 140);
+        af.addColorStop(0, 'rgba(56, 189, 248, 0.16)');
+        af.addColorStop(0.5, 'rgba(244, 114, 182, 0.04)');
+        af.addColorStop(1, 'rgba(56, 189, 248, 0.16)');
+        ctx.fillStyle = af;
+        ctx.fill();
+      }
+
+      // 3. Active Nested Epicycle Disks + Real Tip-to-Tail Vector Arrowheads
+      const cur = evalEpicycles(thetaNow, ECX, ECY, t);
+      for (const ring of cur.rings) {
+        if (ring.r < 1) continue;
+        ctx.fillStyle = K.rgba(ring.col, 0.045 * ring.w);
+        ctx.beginPath(); ctx.arc(ring.cx, ring.cy, ring.r, 0, Math.PI * 2); ctx.fill();
+
+        ctx.strokeStyle = K.rgba(ring.col, 0.36 * ring.w);
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        if (ring.idx === 0) {
+          for (let deg = 0; deg < 12; deg++) {
+            const a = (deg / 12) * Math.PI * 2;
+            ctx.beginPath();
+            ctx.moveTo(ring.cx + Math.cos(a) * (ring.r - 5), ring.cy + Math.sin(a) * (ring.r - 5));
+            ctx.lineTo(ring.cx + Math.cos(a) * ring.r, ring.cy + Math.sin(a) * ring.r);
+            ctx.stroke();
+          }
+        }
+        drawArrowVector(ring.cx, ring.cy, ring.nx, ring.ny, K.rgba(ring.col, 0.92 * ring.w), ring.r > 24 ? 2.4 : 1.7);
+      }
+
+      // Strict Horizontal Projection Beam bridging Tip (cur.x, cur.y) -> Master Wave Head (waveX0, cur.y)
+      const headY = cur.y;
+      ctx.setLineDash([7, 6]);
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.70)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(cur.x, cur.y); ctx.lineTo(waveX0, headY); ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Stylus Chalk Sparks radiating gently at active drawing head
+      for (let sp = 0; sp < 6; sp++) {
+        const life = (t * 2.8 + sp * 0.17) % 1;
+        const a = sp * 1.15 + thetaNow;
+        ctx.globalAlpha = (1 - life) * 0.75;
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.arc(cur.x + Math.cos(a) * life * 22, cur.y + Math.sin(a) * life * 22, (1 - life) * 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      for (const [px, py] of [[cur.x, cur.y], [waveX0, headY]]) {
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath(); ctx.arc(px, py, 6.2, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
+      }
+
+      // 4. Lower-Right Decomposed Harmonic Mini-Scopes Panel (4 rows lighting up cleanly as activeN grows!)
+      {
+        const sx = waveX0;
+        const sy = 768;
+        const sw = waveW;
+        const sh = 204;
+        ctx.fillStyle = 'rgba(6, 17, 15, 0.72)';
+        ctx.fill(K.roundRectPath(sx, sy, sw, sh, 16));
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke(K.roundRectPath(sx, sy, sw, sh, 16));
+
+        const subH = sh / 4;
+        for (let k = 0; k < 4; k++) {
+          const term = TERMS[k];
+          const actW = getTermWeight(k, t);
+          const midY = sy + k * subH + subH * 0.5;
+
+          ctx.fillStyle = actW > 0.05 ? term.col : 'rgba(148, 163, 184, 0.35)';
+          ctx.font = `600 13px ${K.FONT_MONO}`;
+          ctx.textAlign = 'left';
+          ctx.fillText(term.label, sx + 22, midY + 5);
+
+          ctx.beginPath();
+          const waveStart = sx + 210;
+          const spanW = sw - 236;
+          for (let i = 0; i <= 90; i++) {
+            const u = i / 90;
+            const th = thetaNow - u * 4.8;
+            const yOff = Math.sin(term.freq * th + term.phase) * 14 * actW;
+            const px = waveStart + u * spanW;
+            const py = midY + yOff;
+            if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          }
+          ctx.strokeStyle = actW > 0.05 ? term.col : 'rgba(148, 163, 184, 0.16)';
+          ctx.lineWidth = actW > 0.05 ? 2.2 : 1.0;
+          ctx.stroke();
+        }
+      }
+
+      // Clean Chalkboard Header + Animated Harmonic Order Badge (N = 01 -> 03 -> 07 -> 15)
+      const hIn = win(t, 0.25, 0.80, E.outCubic);
+      if (hIn > 0.01) {
+        ctx.globalAlpha = hIn;
+        const dy = lerp(16, 0, hIn);
+
+        ctx.fillStyle = '#38bdf8';
+        ctx.font = `700 16px ${K.FONT_MONO}`;
+        ctx.textAlign = 'left';
+        K.drawTrackingText(ctx, C.kicker, 118, 114 + dy, 3.8, 'left');
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = `900 66px ${K.FONT_SANS}`;
+        ctx.fillText(C.title, 118, 188 + dy);
+
+        ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
+        ctx.font = `400 22px ${K.FONT_SANS}`;
+        K.drawTrackingText(ctx, C.sub, 118, 236 + dy, 1.3, 'left');
+
+        const orderN = currentStageN(t);
+        const badgeCol = orderN >= 15 ? '#fde047' : orderN >= 7 ? '#f472b6' : orderN >= 3 ? '#34d399' : '#38bdf8';
+        ctx.fillStyle = 'rgba(6, 17, 15, 0.78)';
+        ctx.fill(K.roundRectPath(W - 504, 118 + dy, 386, 96, 16));
+        ctx.strokeStyle = badgeCol;
+        ctx.lineWidth = 1.6;
+        ctx.stroke(K.roundRectPath(W - 504, 118 + dy, 386, 96, 16));
+
+        ctx.fillStyle = badgeCol;
+        ctx.font = `700 21px ${K.FONT_MONO}`;
+        ctx.textAlign = 'right';
+        ctx.fillText(`f(t) = Σ cₙ · e^(i n ω t)`, W - 140, 158 + dy);
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = `700 15px ${K.FONT_SANS}`;
+        ctx.fillText(`当前叠加阶数  N = ${String(orderN).padStart(2, '0')}  //  15 阶合成`, W - 140, 194 + dy);
+      }
+
+      for (const m of motes) {
+        const y = (m.y - t * 14 * m.s + H * 10) % H;
+        ctx.globalAlpha = m.a;
+        ctx.fillStyle = '#e2e8f0';
+        ctx.beginPath(); ctx.arc(m.x, y, m.r, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+
+      K.drawCornerSignature(ctx, C.brand, t, 0.28);
+    },
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+{
+  "id": "06",
+  "slug": "ink-scroll",
+  "name": "宣纸水墨山河长卷",
+  "nameEn": "Xuan Paper Ink Wash Scroll",
+  "category": "国学 / 历史 / 人文长片",
+  "description": "程序生成熟宣纸纤维、毛细洇墨扩散、传统披麻/斧劈皴法五重山峦、飞白孤松、渔舟与朱砂篆印。",
+  "tags": [
+    "流体洇墨",
+    "传统皴法",
+    "宣纸肌理"
+  ],
+  "palette": [
+    "#f4efe4",
+    "#1b1917",
+    "#6b7075",
+    "#c5372b"
+  ],
+  "duration": 10,
+  "fps": 30,
+  "mb": 4,
+  "shutter": 0.5,
+  "audioProfile": "ink"
+}

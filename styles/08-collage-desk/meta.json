@@ -1,0 +1,24 @@
+{
+  "id": "08",
+  "slug": "collage-desk",
+  "name": "手作撕纸拼贴桌面",
+  "nameEn": "Stop-Motion Tactile Collage Desk",
+  "category": "热点观点 / 创意混剪 / 文化栏目",
+  "description": "12fps 定格牛皮纸桌面拼贴：真实撕纸白边纤维、半调网点印刷卡片、拍立得、反光透明胶带与夕阳窗格树影摇曳。",
+  "tags": [
+    "高度场投影",
+    "撕纸纤维",
+    "夕阳窗影"
+  ],
+  "palette": [
+    "#a88258",
+    "#f3ede0",
+    "#d93829",
+    "#1e3a5f"
+  ],
+  "duration": 10,
+  "fps": 30,
+  "mb": 2,
+  "shutter": 0,
+  "audioProfile": "collage"
+}

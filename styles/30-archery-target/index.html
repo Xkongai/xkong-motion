@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>30 · 黄金箭羽三连贯靶 · xkong-motion</title>
+  <script src="../../lib/cine.js"></script>
+  <script src="../../lib/kit.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+(() => {
+  const { W, H, RS, clamp, lerp, inv, E } = Cine;
+  const K = CineKit;
+
+  const C = Cine.cfg({
+    shot1: 'SHOT 01 · 快速试射 · 校准偏差',
+    shot2: 'SHOT 02 · 收窄范围 · 逼近靶心',
+    shot3: 'SHOT 03 · 黄金十环 · 一箭命中核心！',
+    kicker: 'PRECISION TARGETING · 精准破题',
+    title: '靶心方法论',
+    sub: '告别盲目试错 · 箭箭命中真正的核心问题',
+    brand: '',
+  });
+
+  const stage = Cine.makeStage('#f9f7f0');
+  const { ctx } = Cine.canvas2d(stage, 1);
+
+  const ARROWS = [
+    { tFly: 0.16, tHit: 0.34, tx: -92, ty: -68, ang: -0.34, feather: '#ef4444', gold: false },
+    { tFly: 0.68, tHit: 0.86, tx: 54,  ty: 48,  ang: -0.26, feather: '#2563eb', gold: false },
+    { tFly: 1.24, tHit: 1.44, tx: 0,   ty: 0,   ang: -0.30, feather: '#fbbf24', gold: true },
+  ];
+
+  function drawFeatheredArrow(c, tipX, tipY, ang, vib, featherCol, isGold) {
+    c.save();
+    c.translate(tipX, tipY);
+    c.rotate(ang);
+
+    const len = isGold ? 285 : 245;
+
+    // Contact shadow cast onto target face!
+    c.strokeStyle = 'rgba(15, 23, 42, 0.24)';
+    c.lineWidth = 10; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(0, 4); c.lineTo(len * 0.72, 34); c.stroke();
+
+    // Vibrating Carbon/Gold Arrow Shaft (flexes laterally on impact!)
+    c.strokeStyle = '#0f172a';
+    c.lineWidth = isGold ? 15 : 12;
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.quadraticCurveTo(len * 0.5, vib * 26, len, vib * 42);
+    c.stroke();
+
+    c.strokeStyle = isGold ? '#fde047' : '#e2e8f0';
+    c.lineWidth = isGold ? 8 : 6;
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.quadraticCurveTo(len * 0.5, vib * 26, len, vib * 42);
+    c.stroke();
+
+    // Tail Fletching Feathers + Nock at (len, vib * 42)!
+    c.save();
+    c.translate(len, vib * 42);
+    c.rotate(vib * 0.18);
+
+    [-1, 1].forEach((side) => {
+      c.fillStyle = featherCol;
+      c.beginPath();
+      c.moveTo(-78, side * 5);
+      c.lineTo(-24, side * 34);
+      c.lineTo(6, side * 26);
+      c.lineTo(-12, side * 4);
+      c.closePath();
+      c.fill();
+      c.strokeStyle = '#0f172a'; c.lineWidth = 3.5; c.lineJoin = 'round'; c.stroke();
+    });
+
+    c.fillStyle = '#fbbf24';
+    c.beginPath(); c.arc(4, 0, 8, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.restore();
+
+    // Entry dimple ring at tip (0, 0)
+    c.fillStyle = '#0f172a';
+    c.beginPath(); c.arc(0, 0, 8, 0, Math.PI * 2); c.fill();
+    c.restore();
+  }
+
+  function drawArcheryStand(c, cx, cy, scale, t) {
+    // Recoil shudder on each arrow thud!
+    let recoilX = 0, recoilRot = 0;
+    for (const ar of ARROWS) {
+      const dt = t - ar.tHit;
+      if (dt >= 0 && dt < 0.36) {
+        const amp = ar.gold ? 16 : 8;
+        recoilX -= amp * Math.exp(-dt * 14) * Math.cos(dt * 42);
+        recoilRot -= (ar.gold ? 0.045 : 0.02) * Math.exp(-dt * 12) * Math.cos(dt * 38);
+      }
+    }
+
+    c.save();
+    c.translate(cx + recoilX, cy);
+    c.scale(scale, scale);
+    c.rotate(recoilRot);
+
+    const targetY = -52;
+    const rx = 218, ry = 248; // Crisp 3/4 3D foreshortened ellipse!
+    const strawThick = 54;
+
+    // 1. Ground Shadow + Sturdy 3-Legged Oak Tripod Easel!
+    c.fillStyle = 'rgba(28, 25, 23, 0.16)';
+    c.beginPath(); c.ellipse(-12, 326, 255, 36, 0, 0, Math.PI * 2); c.fill();
+
+    // Back tripod strut + Front left & right oak legs!
+    const drawLeg = (x0, y0, x1, y1, col) => {
+      c.strokeStyle = '#1c1917'; c.lineWidth = 28; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+      c.strokeStyle = col; c.lineWidth = 18;
+      c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+    };
+    drawLeg(-35, targetY - 120, -210, 308, '#78350f');
+    drawLeg(-115, targetY + 40, -185, 320, '#b45309');
+    drawLeg(95, targetY + 40, 175, 320, '#d97706');
+
+    // 2. 3D Woven-Straw Cylindrical Target Edge Thickness (extruded to left: -strawThick)!
+    const sg = c.createLinearGradient(0, targetY - ry, 0, targetY + ry);
+    sg.addColorStop(0, '#fde68a');
+    sg.addColorStop(0.5, '#d97706');
+    sg.addColorStop(1, '#92400e');
+    c.fillStyle = sg;
+    c.beginPath();
+    c.ellipse(-strawThick, targetY, rx, ry, 0, Math.PI * 0.5, Math.PI * 1.5);
+    c.ellipse(0, targetY, rx, ry, 0, Math.PI * 1.5, Math.PI * 0.5, true);
+    c.closePath();
+    c.fill();
+    c.strokeStyle = '#1c1917'; c.lineWidth = 5.5; c.stroke();
+
+    // Woven straw cord bands along cylindrical edge
+    c.strokeStyle = 'rgba(120, 53, 15, 0.45)'; c.lineWidth = 3;
+    [-160, -80, 0, 80, 160].forEach((oy) => {
+      const ang = Math.asin(clamp(oy / ry, -0.98, 0.98));
+      const ex = -Math.cos(ang) * rx;
+      c.beginPath(); c.moveTo(ex - strawThick, targetY + oy); c.lineTo(ex, targetY + oy); c.stroke();
+    });
+
+    // 3. 5-Ring Tournament Archery Target Face (White / Obsidian / Cyan-Blue / Crimson / 24K Gold Bullseye)!
+    const RINGS = [
+      { f: 1.00, fill: '#ffffff', stroke: '#1c1917' },
+      { f: 0.80, fill: '#1e293b', stroke: '#0f172a' },
+      { f: 0.60, fill: '#0ea5e9', stroke: '#0f172a' },
+      { f: 0.40, fill: '#ef4444', stroke: '#0f172a' },
+      { f: 0.21, fill: '#facc15', stroke: '#0f172a' },
+    ];
+    for (const r of RINGS) {
+      c.fillStyle = r.fill;
+      c.beginPath(); c.ellipse(0, targetY, rx * r.f, ry * r.f, 0, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = r.stroke;
+      c.lineWidth = r.f === 1.0 ? 5.5 : 3.5;
+      c.stroke();
+    }
+
+    // Center X-Ring crosshairs inside 24K Gold Bullseye
+    c.strokeStyle = '#92400e'; c.lineWidth = 2.5;
+    c.beginPath(); c.ellipse(0, targetY, rx * 0.08, ry * 0.08, 0, 0, Math.PI * 2); c.stroke();
+
+    // Bullseye Impact Golden Shockwave at t = 1.44s!
+    const dBull = t - ARROWS[2].tHit;
+    if (dBull >= 0 && dBull < 0.68) {
+      const u = dBull / 0.68;
+      c.strokeStyle = `rgba(250, 204, 21, ${0.95 * (1 - u)})`;
+      c.lineWidth = 10 * (1 - u) + 2;
+      c.beginPath();
+      c.ellipse(0, targetY, (40 + E.outQuart(u) * 320) * (rx / ry), 40 + E.outQuart(u) * 320, 0, 0, Math.PI * 2);
+      c.stroke();
+    }
+
+    // 4. Three Feathered Arrows Streaking In & Vibrating in Target!
+    for (const ar of ARROWS) {
+      if (t < ar.tFly) continue;
+      if (t < ar.tHit) {
+        const u = inv(ar.tFly, ar.tHit, t);
+        const startX = ar.tx + Math.cos(ar.ang) * 760;
+        const startY = targetY + ar.ty + Math.sin(ar.ang) * 760;
+        const curX = lerp(startX, ar.tx, u);
+        const curY = lerp(startY, targetY + ar.ty, u);
+        drawFeatheredArrow(c, curX, curY, ar.ang, 0, ar.feather, ar.gold);
+      } else {
+        const dt = t - ar.tHit;
+        const vib = Math.exp(-dt * 11) * Math.sin(dt * 54) * (ar.gold ? 1.15 : 0.75);
+        drawFeatheredArrow(c, ar.tx, targetY + ar.ty, ar.ang, vib, ar.feather, ar.gold);
+      }
+    }
+
+    c.restore();
+  }
+
+  Cine.scene({
+    title: '30 · 黄金箭羽三连贯靶',
+    duration: 6,
+    fps: 30,
+    fonts: [`900 142px ${K.FONT_SANS}`, `900 32px ${K.FONT_SANS}`, `800 20px ${K.FONT_MONO}`],
+    cues: [
+      { t: 0.16, sfx: 'card_whoosh', gain: 0.72, pan: 0.3 },
+      { t: 0.34, sfx: 'arrow_thud', gain: 0.88, pan: -0.1 },
+      { t: 0.68, sfx: 'card_whoosh', gain: 0.76, pan: 0.3 },
+      { t: 0.86, sfx: 'arrow_thud', gain: 0.90, pan: 0 },
+      { t: 1.24, sfx: 'whoosh_up', gain: 0.82, pan: 0.3 },
+      { t: 1.44, sfx: 'arrow_bullseye', gain: 0.98, pan: 0 },
+      { t: 1.50, sfx: 'star_chime', gain: 0.86, pan: 0 },
+      { t: 3.02, sfx: 'whoosh_up', gain: 0.76, pan: 0 },
+      { t: 3.60, sfx: 'orb_land', gain: 0.84, pan: -0.25 },
+    ],
+    setup() {},
+    render(t) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.setTransform(RS, 0, 0, RS, 0, 0);
+
+      const heroMoveU = E.inOutCubic(inv(2.96, 3.52, t));
+      const tyAlpha = E.outCubic(inv(3.36, 3.82, t));
+
+      const bg = ctx.createRadialGradient(960, 480, 90, 960, 540, 1220);
+      bg.addColorStop(0, '#ffffff');
+      bg.addColorStop(0.58, '#f9f7f0');
+      bg.addColorStop(1, '#eae3d2');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 5;
+      ctx.stroke(K.roundRectPath(46, 42, W - 92, H - 84, 30));
+
+      const ax = lerp(940, 445, heroMoveU);
+      const ay = lerp(505, 520, heroMoveU);
+      const as = lerp(1.04, 0.88, heroMoveU);
+      drawArcheryStand(ctx, ax, ay, as, t);
+
+      if (t >= 0.24 && t < 2.92) {
+        const fade = Math.min(inv(0.24, 0.36, t), 1 - inv(2.75, 2.92, t));
+        const txt = t < 0.82 ? C.shot1 : (t < 1.40 ? C.shot2 : C.shot3);
+        ctx.save();
+        ctx.globalAlpha = fade;
+        ctx.translate(960, 948);
+        ctx.font = `900 30px ${K.FONT_SANS}`;
+        const bw = ctx.measureText(txt).width + 88;
+        ctx.fillStyle = '#0f172a';
+        ctx.fill(K.roundRectPath(-bw / 2, -32, bw, 64, 32));
+        ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 3.5;
+        ctx.stroke(K.roundRectPath(-bw / 2, -32, bw, 64, 32));
+        ctx.fillStyle = '#fef08a';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(txt, 0, 2);
+        ctx.restore();
+      }
+
+      if (tyAlpha > 0.01) {
+        const rx = 865;
+        const slide = (1 - E.outExpo(inv(3.36, 3.92, t))) * 68;
+        ctx.save();
+        ctx.globalAlpha = tyAlpha;
+
+        ctx.fillStyle = '#ef4444';
+        ctx.fill(K.roundRectPath(rx + slide, 312, 430, 48, 24));
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `900 21px ${K.FONT_SANS}`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(C.kicker, rx + slide + 215, 337);
+
+        ctx.font = `900 142px ${K.FONT_SANS}`;
+        ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.15)';
+        ctx.fillText(C.title, rx + slide + 8, 536);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillText(C.title, rx + slide, 528);
+
+        ['#0ea5e9', '#ef4444', '#facc15'].forEach((col, i) => {
+          ctx.fillStyle = col;
+          ctx.fill(K.roundRectPath(rx + slide + i * 246, 566, 228, 13, 6));
+        });
+
+        ctx.font = `800 34px ${K.FONT_SANS}`;
+        const sw = Math.min(925, ctx.measureText(C.sub).width + 88);
+        ctx.fillStyle = '#0f172a';
+        ctx.fill(K.roundRectPath(rx + slide, 622, sw, 68, 18));
+        ctx.fillStyle = '#fef08a';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(C.sub, rx + slide + sw * 0.5, 657);
+        ctx.restore();
+      }
+
+      if (!Cine.NOLABEL && C.brand) {
+        ctx.save();
+        ctx.globalAlpha = 0.55;
+        ctx.fillStyle = '#991b1b';
+        ctx.font = `700 13px ${K.FONT_MONO}`;
+        K.drawTrackingText(ctx, C.brand, W - 80, H - 72, 1.5, 'right');
+        ctx.restore();
+      }
+    },
+  });
+})();
+</script>
+</body>
+</html>

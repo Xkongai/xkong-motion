@@ -1,0 +1,33 @@
+{
+  "name": "my-custom-reel",
+  "ids": "all",
+  "aspect": "16:9",
+  "reel": {
+    "brand": "MY STUDIO · 30 DYNAMIC VIDEOS",
+    "topLogoText": "MY STUDIO",
+    "hookAccent": "一句话",
+    "hookRest": "就能做出这样的动效",
+    "introLeadBrand": "My Studio",
+    "introLeadRest": " 打造的",
+    "introTitle": "种动态视频",
+    "introSub": "每一帧，都是代码算出来的",
+    "outroTitle": "你最想用哪一种？",
+    "outroBrand": "MY STUDIO",
+    "outroSub": "欢迎关注，查看更多纯代码视觉动效",
+    "outroSign": "MY STUDIO"
+  },
+  "styles": {
+    "01": {
+      "title": "看得见的通透感",
+      "sub": "自定义 01 号副标题示例"
+    },
+    "02": {
+      "title": "我的漫画社",
+      "goldHeadline": "四步提效法则"
+    },
+    "06": {
+      "title": "大道至简",
+      "seal": "悟道"
+    }
+  }
+}
